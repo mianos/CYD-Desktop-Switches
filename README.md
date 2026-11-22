@@ -82,25 +82,43 @@ The broker is not compiled in — it comes from `main/local_settings.h`
 
 ## Build, flash, deploy
 
+**Builds happen on esp-builder** (`esp-builder.mianos.com`), which has ESP-IDF
+v6.0.3. The Mac still works for a quick compile — `build.sh` picks the checkout
+and serial port per platform — but its IDF is v6.0.1, so the two produce
+different binaries from different `sdkconfig`s. Deploy from esp-builder.
+
 ```bash
-./build.sh                 # build for esp32s3
-./build.sh monitor         # first flash over USB-C (native USB-Serial-JTAG)
-./build.sh ota <host>      # push to a live panel: POST /firmware
+# on esp-builder
+cd ~/walocal/bedroompanel && git pull && ./build.sh
+cp build/bedroom_panel.bin ~/firmware/bedroom_panel-$(date +%Y%m%d-%H%M%S).bin
 ```
 
-OTA pull, which is how **esp-builder** deploys, is the other way round — the
-image is published and the panel is told where it is:
+That directory is served by `~/firmware/serve.sh` (python http.server on 8000,
+restarted from cron at boot), so the image is reachable at
+`http://esp-builder.mianos.com:8000/<file>`; on the LAN the address is
+`131.84.1.42`.
+
+Then tell the panel to fetch it:
 
 ```bash
-ssh esp-builder 'cd fw && cp bedroom_panel.bin bedroom_panel-$(date +%s).bin'
 mosquitto_pub -h mqtt2.mianos.com -t cmnd/bedroom/ota \
-  -m '{"url":"http://esp-builder.mianos.com/fw/bedroom_panel-<stamp>.bin"}'
+  -m '{"url":"http://131.84.1.42:8000/bedroom_panel-<stamp>.bin"}'
 ```
 
-Progress arrives on `stat/bedroom/OTA` (it is a straight byte copy — 25 KB/s
-against a Python static server in testing). Either path boots PENDING_VERIFY and is
-rolled back automatically if the panel does not get back on the network within
-two minutes — see `otaVerifyTask()` in `main/main.cpp`.
+Progress arrives on `stat/bedroom/OTA`, then the panel reboots into the new slot
+and the rollback check applies. Two caveats: the static server is
+single-threaded and managed ~25 KB/s in testing, so a deploy takes a minute or
+two; and the panel must be on the LAN — `mqtt2.mianos.com` and the firmware
+server are both local-only.
+
+Pushing instead of pulling also still works, from either host:
+
+```bash
+./build.sh ota bedroom.mianos.com     # POST /firmware
+```
+
+Initial USB flashing needs the panel on the desk, `./build.sh monitor`, and the
+Type-C cable.
 
 ## Health
 

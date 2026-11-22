@@ -150,32 +150,35 @@ Waveshare's own ESP-IDF demo, not from guesswork. Specific traps:
 
 ## Deploy
 
-`./build.sh` builds. `PORT` is `dev/cu.usbmodem11101` by default.
-
-The intended workflow is to build on **esp-builder** (`esp-builder.mianos.com`,
-user `esp`, reachable over ssh, has ESP-IDF and python3) because it is much
-faster and the panel ends up on the wall with no USB access:
+**The build host is esp-builder** (`esp-builder.mianos.com`, user `esp`), moved
+there at Robert's request. It has ESP-IDF v6.0.3 and a firmware directory at
+`~/firmware`, served by `serve.sh` on port 8000 via a `@reboot` cron entry.
+The project is checked out at `~/walocal/bedroompanel` from a bare repo at
+`~/walocal/bedroompanel.git`; `git push builder main` from the Mac updates it,
+then `git pull` there.
 
 ```bash
-rsync -a --delete ~/walocal/bedroompanel/ esp-builder:walocal/bedroompanel/
-ssh esp-builder 'cd walocal/bedroompanel && ./build.sh'          # build there
-ssh esp-builder 'cd firmware && python3 -m http.server 8000'     # nothing serves yet
-mosquitto_pub -h mqtt2.mianos.com -t cmnd/bedroom/ota \
-  -m '{"url":"http://esp-builder.mianos.com:8000/bedroom_panel.bin"}'
+git push builder main                                    # from the Mac
+ssh esp-builder 'cd ~/walocal/bedroompanel && git pull && ./build.sh' \
+  && ssh esp-builder 'cd ~/walocal/bedroompanel && cp build/bedroom_panel.bin \
+     ~/firmware/bedroom_panel-$(date +%Y%m%d-%H%M%S).bin'
+# then publish cmnd/bedroom/ota with the URL, see README.md
 ```
 
-Verified working both ways: `POST /firmware` and the `cmnd/bedroom/ota` pull.
-The pull path took ~90 s for 1.5 MB against a Python static server, so it is the
-transfer that is slow, not the OTA.
+Verified working from esp-builder: build (no warnings) and a full pull OTA into
+`ota_0`, back on the broker.
 
-Open questions for the user: where the firmware directory should live on
-esp-builder, whether port 8000 is reachable through his firewall, and whether he
-would rather push (`POST /firmware`) from the Mac, which needs no server at all.
-`./build.sh ota <host>` does the push variant.
+Host facts worth not rediscovering:
 
-**Broker:** `mqtt2.mianos.com` is LAN-only. Node-RED for the aircon is at
-`http://nr2.mianos.com:1880/`, flow `2fb9ced6.470622` — worth reading before
-trusting `cmnd/aircon/POWER`, though the topic does exist on the broker.
+- **The Mac and esp-builder run different IDF** (v6.0.1 vs v6.0.3-dev), so a
+  binary built on the Mac is not the same as one built there. `sdkconfig` is
+  git-ignored and regenerated per host; do not commit it.
+- **The firmware server is single-threaded** and did ~25 KB/s. A deploy takes a
+  minute or two. Fine for a bedside panel, not a CDN.
+- Both the broker and the firmware server are LAN-only. A deploy from outside
+  needs whatever path the LAN uses for those names.
+- `git push builder` needs the bare repo; `./build.sh ota <host>` (push) still
+  works from either machine if the panel is reachable.
 
 ## Verify before saying something works
 
