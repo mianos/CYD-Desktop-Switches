@@ -55,11 +55,24 @@ std::atomic<bool> s_mqttUp{false};
 // network is rolled back instead of stranding an unreachable panel.
 SemaphoreHandle_t s_got_ip = nullptr;
 
+void startClock();  // defined below, but the first IP starts it
+
 // Registered for IP events by WiFiManager; drives the UI's Wi-Fi indicator.
+//
+// SNTP is started here rather than at boot on purpose. On the provisioning boot
+// ESP-Touch has the radio in sniffer mode and the SNTP client starts against no
+// netif and stays stalled — observed once, as a panel with a working network and
+// a 1970 clock that never corrected itself. Waiting for the first IP costs
+// nothing and removes the ordering question entirely.
 void onIpEvent(void*, esp_event_base_t base, int32_t id, void*) {
+  static bool clockStarted = false;
   if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     s_wifiUp = true;
     if (s_got_ip) xSemaphoreGive(s_got_ip);
+    if (!clockStarted) {
+      clockStarted = true;
+      startClock();
+    }
   }
   if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) s_wifiUp = false;
 }
@@ -515,7 +528,6 @@ extern "C" void app_main(void) {
   // HTTP surface: /healthz, /reset, /set_hostname from the shared mianesp
   // WebServer base, plus OTA (/firmware) — the same routes stillerate2,
   // ws-voice and mqttradar expose, so ./build.sh ota works here too.
-  startClock();
   // Loaded before the web server starts so /healthz can report the live config.
   const cfg::UiConfig uiCfg = loadUiConfig(nvs, settings.sensorName);
   static WebContext webctx(&wifi);
