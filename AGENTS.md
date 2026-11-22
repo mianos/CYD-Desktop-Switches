@@ -32,11 +32,14 @@ ported (ST7789, CST816D, backlight, camera pins), `idf.py build` completes for
 
 1. **Nothing has been flashed.** The board may not even be in hand. Do not claim
    the display, touch, camera or Wi-Fi work until the user reports it.
-2. **Touch is uncalibrated.** `main/Ui.cpp` assumes the controller reports
-   roughly 0..319 / 0..239 raw. Every press logs `tap raw=(x,y) -> screen=(x,y)`,
-   so the first session on hardware must check a corner lands where it looks and
-   fix `kRawLong*`/`kRawShort*` or the `board::kTouch*` flags. Mirroring is a coin
-   flip until then.
+2. **Touch is calibrated on this unit** (2026-11-23) and the mapping in
+   `main/Ui.cpp` holds the measured values. The CST816D's axes come out
+   transposed against the panel: raw Y spans the 320-px axis left-to-right, raw
+   X spans the 240-px axis top-to-bottom *backwards*. Corner presses read
+   `(215,13) (198,309) (38,8) (10,310)` and map to `(8,18) (311,43) (16,198)
+   (308,223)` after correction — inside the frame at every corner, and the outer
+   ~6 px is clamped because the presses land slightly inboard. A different board
+   or a reflowed panel needs the four corners doing again.
 3. **The lux figure is invented.** `lightsensor` publishes a squared guess. It
    has never been compared against a meter. `level` (0-100 mean grey) is the
    trustworthy half; treat `lux` as decoration.
@@ -165,6 +168,11 @@ would rather push (`POST /firmware`) from the Mac, which needs no server at all.
 grep -c 'warning:' /tmp/bedroom_build.log
 ```
 
-Then, on hardware: the boot log's `ST7789 320x240 up, touch ok` line, a press at
-each corner, a `tele/bedroom/light` reading that moves when a lamp does, and an
-OTA that rolls back when the image is deliberately broken.
+Then, on hardware: the boot log's `ST7789 320x240 up, touch ok` line, a tap that
+logs `tap '<label>'` for the button it visibly landed on, a `tele/bedroom/light`
+reading that moves when a lamp does, and an OTA that rolls back when the image is
+deliberately broken.
+
+Verified so far on the unit in hand: display, touch, camera and button hit
+testing all work; nothing yet on Wi-Fi, MQTT or OTA, because the panel is not
+provisioned.

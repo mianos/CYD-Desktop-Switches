@@ -25,38 +25,42 @@ namespace {
 
 constexpr char TAG[] = "ui";
 
-// Touch mapping. The CST816D reports raw figures in the glass's own portrait
-// axes and the driver does no scaling, so they are mapped onto the native axes
-// here and rotated into the landscape framebuffer afterwards.
+// Touch mapping. Calibrated on the actual glass, from a corner-to-corner press
+// at each corner; those four raw pairs are recorded in AGENTS.md.
 //
-// The pairs are the raw readings at the glass edges. The controller reports
-// roughly in pixels (0..319 along the long axis, 0..239 along the short one),
-// which is what these default to; they are deliberately easy to correct. Log a
-// press and read the raw pair from the boot log if a corner lands short or the
-// whole surface is offset.
-constexpr int kRawLongMin = 0, kRawLongMax = 319;    // the 320-px axis
-constexpr int kRawShortMin = 0, kRawShortMax = 239;  // the 240-px axis
+// The CST816D's axes are transposed against the panel's: raw Y spans the 320-px
+// axis (low at the left edge, high at the right), raw X spans the 240-px axis
+// (high at the top edge, low at the bottom). Both come out of the driver
+// unscaled, so they are put through here.
+//
+// The ranges are the measured edge values, widened slightly to account for the
+// presses landing a few pixels inside the bezel. Calibrating again is four
+// numbers — press each corner and read `tap raw=` from the log.
+constexpr int kRawLongMin = 5, kRawLongMax = 315;    // rawY, along screen X
+constexpr int kRawShortMin = 5, kRawShortMax = 220;  // rawX, down screen Y
 
 constexpr TickType_t kFrameMs = pdMS_TO_TICKS(20);
 
-// Map a raw reading in [inMin, inMax] onto [0, outMax], clamped.
+// Map a raw reading in [inMin, inMax] onto [0, outMax], clamped. inMax may be
+// below inMin, which is how the reversed axis above is expressed.
 int mapAxis(int v, int inMin, int inMax, int outMax) {
-  int out = (v - inMin) * outMax / ((inMax - inMin) > 0 ? (inMax - inMin) : 1);
+  const int span = inMax - inMin;
+  int out = (v - inMin) * outMax / (span != 0 ? span : 1);
   if (out < 0) out = 0;
   if (out > outMax) out = outMax;
   return out;
 }
 
-// Convert raw touch coordinates into landscape screen pixels. The controller
-// keeps the glass's native axes, so map into native pixels first and rotate
-// afterwards: with MV set (board::kSwapXY), framebuffer X walks the native rows
-// and framebuffer Y the native columns, and MX/MY (board::kMirrorX/kMirrorY)
-// reverse those two. This panel is MV|MX, so framebuffer Y is the reversed one.
+// Convert a raw touch sample into landscape screen pixels.
+//
+// rawY runs left-to-right, so it maps straight onto screen X. rawX runs
+// top-to-bottom but backwards, so its range is handed to mapAxis in reverse
+// (high first) and it maps onto screen Y directly. The panel's own MV|MX
+// rotation is already accounted for by this pairing; if board::kMirrorX/kMirrorY
+// ever change, these two lines have to change with them.
 void touchToScreen(uint16_t rawX, uint16_t rawY, int* sx, int* sy) {
-  const int col = mapAxis(rawY, kRawShortMin, kRawShortMax, board::kNativeW - 1);
-  const int row = mapAxis(rawX, kRawLongMin, kRawLongMax, board::kNativeH - 1);
-  *sx = board::kMirrorY ? (board::kNativeH - 1) - row : row;
-  *sy = board::kMirrorX ? (board::kNativeW - 1) - col : col;
+  *sx = mapAxis(rawY, kRawLongMin, kRawLongMax, board::kWidth - 1);
+  *sy = mapAxis(rawX, kRawShortMax, kRawShortMin, board::kHeight - 1);
 }
 
 // The ESP32-S3 has PSRAM, but the band buffer still lives in internal DMA

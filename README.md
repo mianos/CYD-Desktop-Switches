@@ -110,8 +110,7 @@ up there in one request.
 
 ## Touch calibration
 
-The CST816D reports in the glass's own axes and the driver does no scaling. The
-mapping in `main/Ui.cpp` assumes the controller reads roughly 0-319 along the
-long axis and 0-239 along the short one, and each press logs its raw pair. If
-taps land short, transposed or mirrored, correct `kRawLong*`/`kRawShort*` there,
-or `board::kTouchSwapXY`/`kTouchMirror*` in `main/Board.h`.
+Calibrated on the unit in hand: the CST816D's axes are transposed against the
+panel, so `main/Ui.cpp` maps raw Y onto screen X and reversed raw X onto screen
+Y, with the measured edge values as its ranges. Each press logs its raw pair, so
+recalibration is four corner presses and four numbers.
