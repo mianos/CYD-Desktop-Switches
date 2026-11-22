@@ -1,0 +1,19 @@
+# ESP32-S3-Touch-LCD-2 (16MB flash): dual-OTA layout with room to spare.
+#
+# nvs keeps its standard offset/size so Wi-Fi credentials and the stored uicfg
+# survive partition swaps. otadata takes the old phy_init slot at 0xf000;
+# phy_init moves to 0x11000.
+#
+# The two app slots are 3.75M each — far more than this binary needs, and sized
+# so an image can grow (a camera pipeline, a graphical rework) without a table
+# change on a device that is already mounted. A wired flash lands in ota_0; OTA
+# writes go to the other slot, see main/PanelWebServer.cpp.
+#
+# The tail of the 16MB is left raw for now. It is the obvious home for captured
+# frames or logs if the panel ever keeps any; nothing formats it yet.
+# Name,     Type, SubType, Offset,   Size,     Flags
+nvs,        data, nvs,     0x9000,   0x6000,
+otadata,    data, ota,     0xf000,   0x2000,
+phy_init,   data, phy,     0x11000,  0x1000,
+ota_0,      app,  ota_0,   0x20000,  0x3C0000,
+ota_1,      app,  ota_1,   0x3E0000, 0x3C0000,

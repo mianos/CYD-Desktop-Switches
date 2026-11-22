@@ -1,0 +1,170 @@
+# AGENTS.md — briefing for a fresh session
+
+Read this before touching anything. It carries the parts of the previous
+conversation that are not in the code, and is honest about what is proven and
+what is not.
+
+## What this is
+
+A bedside control panel for the main bedroom, on a **Waveshare
+ESP32-S3-Touch-LCD-2**. It replaces an office panel built on a CYD
+("Cheap Yellow Display", ESP32-2432S028R).
+
+- **Office panel (reference, working, deployed):**
+  `~/.cline/data/workspaces/chat/cyd-display-test` — ESP32, ILI9341, XPT2046,
+  mono RGB LED, no PSRAM. Its git history and README are the source of the
+  design; the state/config safety notes below were learned there, mostly the
+  hard way.
+- **This project:** the same config-as-data firmware ported to the new board,
+  plus a camera light meter and OTA pull.
+
+The user is Robert. Another household member, TJ, has a lamp on the panel. The
+room's gear is ordinary MQTT/Zigbee/Tasmota kit hung off a `zigbridge` (Zigbee2MQTT
+over Tasmota) and Node-RED.
+
+## Status — read carefully
+
+**Done and verified:** project copied to `~/walocal/bedroompanel`, hardware layer
+ported (ST7789, CST816D, backlight, camera pins), `idf.py build` completes for
+`esp32s3` with no warnings in `main/`, image is 1.45 MiB in a 3.75 MiB slot.
+
+**Not yet done — no hardware has been touched:**
+
+1. **Nothing has been flashed.** The board may not even be in hand. Do not claim
+   the display, touch, camera or Wi-Fi work until the user reports it.
+2. **Touch is uncalibrated.** `main/Ui.cpp` assumes the controller reports
+   roughly 0..319 / 0..239 raw. Every press logs `tap raw=(x,y) -> screen=(x,y)`,
+   so the first session on hardware must check a corner lands where it looks and
+   fix `kRawLong*`/`kRawShort*` or the `board::kTouch*` flags. Mirroring is a coin
+   flip until then.
+3. **The lux figure is invented.** `lightsensor` publishes a squared guess. It
+   has never been compared against a meter. `level` (0-100 mean grey) is the
+   trustworthy half; treat `lux` as decoration.
+4. **No firmware HTTP server exists on esp-builder yet** (see Deploy).
+5. **The device IDs are placeholders.** See the table below.
+
+## Devices the user named
+
+| Thing | Control | Known? |
+|---|---|---|
+| "my side lamp" | Zigbee switch via `zigbridge` | **address unknown** — `0xAAAA` |
+| "TJ's side lamp" | Zigbee switch via `zigbridge` | **address unknown** — `0xBBBB` |
+| Blinds | Tuya curtain motor, same as office: `EF00/0401` 0/1/2 | **address unknown** — `0xCCCC` |
+| Aircon | Node-RED (a flow, not a device) | **topic unknown** — assumed `cmnd/aircon/POWER` |
+| Fan | "another zigbee switch" — **not yet bought or paired** | **address unknown** — `0xDDDD`, and may not exist yet |
+
+The office values, for shape only — they are a *different* motor and lamp and
+must not be copied in: `0xB6FC` desk lamp, `0x5149` blind, `cmnd/officelight/POWER`.
+
+Zigbee payload shape (from the office build, believed unchanged):
+
+```json
+{"Device":"0xAAAA","send":{"Power":"On"}}      // toggle
+{"Device":"0xAAAA","read":{"Power":1}}         // query
+{"Device":"0xCCCC","Write":{"EF00/0401":0}}    // blind: 0 up, 1 stop, 2 down
+```
+
+State comes back in `tele/zigbridge/SENSOR` under `ZbReceived.<addr>.Power`.
+**The aircon wants checking**: if the Node-RED flow is not Tasmota-shaped, the
+`stat/aircon/RESULT` state path and the `ON`/`OFF` payloads are both wrong.
+
+Fill the real values in `bedroom-config.local.json` (git-ignored) and push it;
+leave `main/default_config.json` on placeholders.
+
+## Layout intent
+
+Seven buttons in three auto rows: the two lamps on top (most used, nearest the
+pillow edge), blinds in the middle, aircon and fan at the bottom. Landscape,
+320x240, same framebuffer geometry as the office panel, so `Ui.cpp`'s row/button
+layout carried over untouched.
+
+Possible additions the user mentioned or would likely want, in rough order:
+
+- the ambient light reading on screen (`tele/<name>/light`, cheap: a payload-less
+  readout row), and/or a "night mode" that drops `bright_floor` on a schedule;
+- the IMU (QMI8658, already on I2C0) to wake the panel on pick-up and sleep it
+  face-down — it is present and unused;
+- battery level (the board has a charge circuit and an ADC divider).
+
+## Hardware notes that are easy to get wrong
+
+Pin map, orientation and camera pins live in `main/Board.h` and come from
+Waveshare's own ESP-IDF demo, not from guesswork. Specific traps:
+
+- **No RGB LED.** The CYD had one; `display::setLed()` is a no-op here and the
+  UI still calls it. Do not "restore" it by driving random pins.
+- **Backlight is GPIO 1 on LEDC timer 0 / channel 0.** The camera's XCLK must
+  therefore use timer 1 / channel 1 (`LightSensor.cpp` does); the camera driver's
+  default is timer 0 / channel 0 and silently reprograms the backlight.
+- **Camera SCCB is 21/16, touch I2C is 47/48.** Different buses; IDF v6 needs
+  `i2c_master` (the legacy port API is gone) — see `initTouch()`.
+- **Panel needs `invert_color(true)`** or the whole picture is a negative.
+- **SPI runs at 40 MHz** deliberately. The vendor demo proves 80 MHz; raise it
+  only after a full panel has been proven at 40 on the actual unit.
+- The board's console is the Type-C USB-Serial-JTAG; there is no UART bridge.
+
+## Design constraints to keep
+
+- **Config is data.** No device-specific C++. A button is `publish.topic` plus
+  `on`/`off` (toggle) or `press` (momentary). If a change needs a new field, add
+  it to `cfg::parse()` with validation and a default, and document it in
+  `Config.h` and the README table.
+- **Toggles send an explicit on/off from last known state**, never a bare
+  "toggle", so a stale state cannot invert a press.
+- **Rendering is banded** (`kBandH` 24) into internal DMA heap. PSRAM is for the
+  camera only; do not move the band buffer there casually.
+- Comments explain *why*, in prose, and are worth keeping accurate. The office
+  project's comments are the record of several dead ends.
+
+## Gotchas that have already bitten
+
+- **`sensor_name` doubles as hostname and is capped at 32 chars** (`main.cpp`).
+  Longer aborts the boot, because `wifimanager` calls `esp_netif_set_hostname()`
+  through `ESP_ERROR_CHECK`. It is also why `CONFIG_LWIP_DHCP_OPTIONS_LEN=128`:
+  the DHCP request carries the name twice, and the 69-byte default fits 14
+  characters. A too-long name associates and then never leases.
+- **MQTT inbound buffer is raised to 4096.** A ~1.2 KB config push would
+  otherwise be dropped by esp-mqtt's 1024-byte default before any handler sees
+  it, leaving a connected-looking dead panel.
+- **`mqttwrapper` cannot unregister a handler**, so a config push ends in a
+  restart; the UI registers exactly one handler per distinct state topic.
+- **A bad stored config must never brick the panel**: `loadUiConfig()` falls back
+  to the firmware default and logs. Keep that property.
+- **Wi-Fi credentials get wiped after 30 minutes with no IP** (`wifiWatchdogTask`).
+  Patient on purpose, but it makes a DHCP problem look like a router problem.
+- `settingsbase` has `field()` overloads for `std::string` and `int` only — a
+  `bool` member will not compile. `auto_dim` is an `int` for that reason.
+- Capturing a `static` local in a lambda trips `-Werror` here; the light callback
+  reaches `g_mqtt`/`g_settings` instead of capturing.
+
+## Deploy
+
+`./build.sh` builds. `PORT` is `dev/cu.usbmodem11101` by default.
+
+The intended workflow is to build on **esp-builder** (`esp-builder.mianos.com`,
+user `esp`, reachable over ssh, has ESP-IDF and python3) because it is much
+faster and the panel ends up on the wall with no USB access:
+
+```bash
+rsync -a --delete ~/walocal/bedroompanel/ esp-builder:walocal/bedroompanel/
+ssh esp-builder 'cd walocal/bedroompanel && ./build.sh'          # build there
+ssh esp-builder 'cd firmware && python3 -m http.server 8000'     # nothing serves yet
+mosquitto_pub -h mqtt2.mianos.com -t cmnd/bedroom/ota \
+  -m '{"url":"http://esp-builder.mianos.com:8000/bedroom_panel.bin"}'
+```
+
+Open questions for the user: where the firmware directory should live on
+esp-builder, whether port 8000 is reachable through his firewall, and whether he
+would rather push (`POST /firmware`) from the Mac, which needs no server at all.
+`./build.sh ota <host>` does the push variant and works today.
+
+## Verify before saying something works
+
+```bash
+./build.sh                                   # must stay warning-free in main/
+grep -c 'warning:' /tmp/bedroom_build.log
+```
+
+Then, on hardware: the boot log's `ST7789 320x240 up, touch ok` line, a press at
+each corner, a `tele/bedroom/light` reading that moves when a lamp does, and an
+OTA that rolls back when the image is deliberately broken.

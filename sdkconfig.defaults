@@ -1,0 +1,42 @@
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_ESPTOOLPY_MONITOR_BAUD=115200
+
+# The board's only console is the Type-C USB port, which enumerates as the
+# S3's built-in USB-Serial-JTAG. There is no UART bridge to fall back on.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# 8MB octal PSRAM (ESP32-S3R8). The camera puts its frame buffer there and the
+# panel's redraw path is internal RAM, so this is for the camera only.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+
+# app_main wires up modules and runs the UI loop on the main task.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# Custom partition table: dual OTA so firmware can be pushed over HTTP
+# (POST /firmware) or pulled from esp-builder — see partitions.csv.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# OTA rollback: a freshly-OTA'd image boots PENDING_VERIFY; main.cpp marks it
+# valid only once Wi-Fi hands out an IP. An image that panics or never gets on
+# the network rolls back to the previous slot on the next reset.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# C++: mianesp components use std::function / std::regex.
+CONFIG_COMPILER_CXX_EXCEPTIONS=y
+CONFIG_COMPILER_CXX_RTTI=y
+
+# DHCP option budget. The request carries the hostname twice — option 12 and
+# ESP-IDF's vendor-class-identifier hook, which falls back to it — plus the
+# client id, so it needs 41 + 2*strlen(hostname) bytes of option space. The 69
+# IDF picks here fits a 14-character name; the stock 11-character default hides
+# it. The panel names itself after sensor_name (capped at 32 in main.cpp), which
+# needs 105 bytes: a short name is the only reason this has never bitten, and a
+# longer one would fail DHCP and eventually have its Wi-Fi credentials wiped by
+# wifiWatchdogTask.
+CONFIG_LWIP_DHCP_OPTIONS_LEN=128

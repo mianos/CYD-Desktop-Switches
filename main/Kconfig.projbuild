@@ -1,0 +1,11 @@
+menu "Bedroom panel"
+    config PANEL_BRIGHTNESS
+        int "Backlight ceiling at boot (%)"
+        range 1 100
+        default 80
+        help
+            Backlight level used until the camera light sensor has produced a
+            reading, and the level a panel with auto_dim off stays at. Kept as a
+            compiled default; light_poll_s / bright_floor / bright_ceil in
+            cmnd/bedroom/settings override it at runtime.
+endmenu

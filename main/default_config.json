@@ -1,0 +1,109 @@
+{
+  "title": "bedroom",
+  "poll_s": 60,
+  "rows": [
+    {
+      "height": 0,
+      "buttons": [
+        {
+          "label": "MY LAMP",
+          "publish": {
+            "topic": "cmnd/zigbridge/ZbSend",
+            "on": "{\"Device\":\"0xAAAA\",\"send\":{\"Power\":\"On\"}}",
+            "off": "{\"Device\":\"0xAAAA\",\"send\":{\"Power\":\"Off\"}}"
+          },
+          "state": {
+            "topic": "tele/zigbridge/SENSOR",
+            "path": "ZbReceived.0xAAAA.Power",
+            "on": ["ON", "On", 1, true]
+          },
+          "query": {
+            "topic": "cmnd/zigbridge/ZbSend",
+            "payload": "{\"Device\":\"0xAAAA\",\"read\":{\"Power\":1}}"
+          }
+        },
+        {
+          "label": "TJ LAMP",
+          "publish": {
+            "topic": "cmnd/zigbridge/ZbSend",
+            "on": "{\"Device\":\"0xBBBB\",\"send\":{\"Power\":\"On\"}}",
+            "off": "{\"Device\":\"0xBBBB\",\"send\":{\"Power\":\"Off\"}}"
+          },
+          "state": {
+            "topic": "tele/zigbridge/SENSOR",
+            "path": "ZbReceived.0xBBBB.Power",
+            "on": ["ON", "On", 1, true]
+          },
+          "query": {
+            "topic": "cmnd/zigbridge/ZbSend",
+            "payload": "{\"Device\":\"0xBBBB\",\"read\":{\"Power\":1}}"
+          }
+        }
+      ]
+    },
+    {
+      "height": 0,
+      "buttons": [
+        {
+          "label": "UP",
+          "publish": {
+            "topic": "cmnd/zigbridge/ZbSend",
+            "press": "{\"Device\":\"0xCCCC\",\"Write\":{\"EF00/0401\":0}}"
+          }
+        },
+        {
+          "label": "STOP",
+          "publish": {
+            "topic": "cmnd/zigbridge/ZbSend",
+            "press": "{\"Device\":\"0xCCCC\",\"Write\":{\"EF00/0401\":1}}"
+          }
+        },
+        {
+          "label": "DOWN",
+          "publish": {
+            "topic": "cmnd/zigbridge/ZbSend",
+            "press": "{\"Device\":\"0xCCCC\",\"Write\":{\"EF00/0401\":2}}"
+          }
+        }
+      ]
+    },
+    {
+      "height": 0,
+      "buttons": [
+        {
+          "label": "AIRCON",
+          "publish": {
+            "topic": "cmnd/aircon/POWER",
+            "on": "ON",
+            "off": "OFF"
+          },
+          "state": {
+            "topic": "stat/aircon/RESULT",
+            "path": "POWER",
+            "on": ["ON"]
+          },
+          "query": {
+            "topic": "cmnd/aircon/POWER"
+          }
+        },
+        {
+          "label": "FAN",
+          "publish": {
+            "topic": "cmnd/zigbridge/ZbSend",
+            "on": "{\"Device\":\"0xDDDD\",\"send\":{\"Power\":\"On\"}}",
+            "off": "{\"Device\":\"0xDDDD\",\"send\":{\"Power\":\"Off\"}}"
+          },
+          "state": {
+            "topic": "tele/zigbridge/SENSOR",
+            "path": "ZbReceived.0xDDDD.Power",
+            "on": ["ON", "On", 1, true]
+          },
+          "query": {
+            "topic": "cmnd/zigbridge/ZbSend",
+            "payload": "{\"Device\":\"0xDDDD\",\"read\":{\"Power\":1}}"
+          }
+        }
+      ]
+    }
+  ]
+}
