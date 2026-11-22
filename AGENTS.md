@@ -173,6 +173,13 @@ logs `tap '<label>'` for the button it visibly landed on, a `tele/bedroom/light`
 reading that moves when a lamp does, and an OTA that rolls back when the image is
 deliberately broken.
 
-Verified so far on the unit in hand: display, touch, camera and button hit
-testing all work; nothing yet on Wi-Fi, MQTT or OTA, because the panel is not
-provisioned.
+Verified so far on the unit in hand: display, touch calibration, camera and
+button hit testing (taps on MY LAMP and UP resolved to those buttons with the
+right topic and payload); nothing yet on Wi-Fi, MQTT or OTA, because the panel
+is not provisioned.
+
+Known rough edge: before the first state arrives, a toggle press sends `off`,
+because `isOn` starts false. On a lamp that is already off the first press looks
+like nothing happened. The connect-time query fixes it within a second of MQTT
+coming up; a better fix is an "unknown state" that sends `on` — or just sends
+both, which is what the lamp's own state toggle wants.
