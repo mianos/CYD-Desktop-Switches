@@ -8,7 +8,8 @@ set -o pipefail
 export IDF_PATH=/Users/robertfowler/.espressif/v6.0.1/esp-idf
 . "$IDF_PATH/export.sh" >/dev/null 2>&1
 cd "$(dirname "$0")"
-PORT=${PORT:-/dev/cu.usbmodem11101}
+# The board enumerates as the S3's own USB-Serial-JTAG; pick it up unless told otherwise.
+PORT=${PORT:-$(ls /dev/cu.usbmodem* 2>/dev/null | head -1)}
 if [ ! -f sdkconfig ] || ! grep -q 'CONFIG_IDF_TARGET="esp32s3"' sdkconfig 2>/dev/null; then
     idf.py set-target esp32s3
 fi
