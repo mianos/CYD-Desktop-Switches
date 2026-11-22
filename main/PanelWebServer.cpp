@@ -26,10 +26,10 @@ esp_err_t send_json(httpd_req_t* req, const JsonWrapper& json) {
 
 }  // namespace
 
-PanelWebServer::PanelWebServer(WebContext* ctx, std::string broker, std::string sensor,
+PanelWebServer::PanelWebServer(WifiWebContext* ctx, std::string broker, std::string sensor,
                               std::string buttons, const std::atomic<bool>* wifiUp,
                               const std::atomic<bool>* mqttUp)
-    : WebServer(ctx),
+    : WifiWebServer(ctx),
       m_broker(std::move(broker)),
       m_sensor(std::move(sensor)),
       m_buttons(std::move(buttons)),
@@ -37,7 +37,7 @@ PanelWebServer::PanelWebServer(WebContext* ctx, std::string broker, std::string 
       m_mqttUp(mqttUp) {}
 
 esp_err_t PanelWebServer::start() {
-    esp_err_t r = WebServer::start();
+    esp_err_t r = WifiWebServer::start();
     if (r != ESP_OK) return r;
 
     struct Route {

@@ -43,7 +43,10 @@ ported (ST7789, CST816D, backlight, camera pins), `idf.py build` completes for
 3. **The lux figure is invented.** `lightsensor` publishes a squared guess. It
    has never been compared against a meter. `level` (0-100 mean grey) is the
    trustworthy half; treat `lux` as decoration.
-4. **No firmware HTTP server exists on esp-builder yet** (see Deploy).
+4. **No firmware HTTP server exists on esp-builder yet** (see Deploy). A
+   `python3 -m http.server` on the Mac works and was used to verify pull OTA,
+   but it is single-threaded and managed about 25 KB/s — expect a real server
+   on esp-builder to be much quicker.
 5. **The device IDs are placeholders.** See the table below.
 
 ## Devices the user named
@@ -137,6 +140,11 @@ Waveshare's own ESP-IDF demo, not from guesswork. Specific traps:
   Patient on purpose, but it makes a DHCP problem look like a router problem.
 - `settingsbase` has `field()` overloads for `std::string` and `int` only — a
   `bool` member will not compile. `auto_dim` is an `int` for that reason.
+- **Every mianesp dependency tracks `version: main`**, so upstream moves under
+  the build. It already did: `webserver` was split and WiFi routes moved to a
+  new `wifiwebserver` component mid-session, which broke `PanelWebServer` until
+  it derived from `WifiWebServer` with a `WifiWebContext`. Expect that again;
+  consider pinning to a commit if a build must stay reproducible.
 - Capturing a `static` local in a lambda trips `-Werror` here; the light callback
   reaches `g_mqtt`/`g_settings` instead of capturing.
 
@@ -156,10 +164,18 @@ mosquitto_pub -h mqtt2.mianos.com -t cmnd/bedroom/ota \
   -m '{"url":"http://esp-builder.mianos.com:8000/bedroom_panel.bin"}'
 ```
 
+Verified working both ways: `POST /firmware` and the `cmnd/bedroom/ota` pull.
+The pull path took ~90 s for 1.5 MB against a Python static server, so it is the
+transfer that is slow, not the OTA.
+
 Open questions for the user: where the firmware directory should live on
 esp-builder, whether port 8000 is reachable through his firewall, and whether he
 would rather push (`POST /firmware`) from the Mac, which needs no server at all.
-`./build.sh ota <host>` does the push variant and works today.
+`./build.sh ota <host>` does the push variant.
+
+**Broker:** `mqtt2.mianos.com` is LAN-only. Node-RED for the aircon is at
+`http://nr2.mianos.com:1880/`, flow `2fb9ced6.470622` — worth reading before
+trusting `cmnd/aircon/POWER`, though the topic does exist on the broker.
 
 ## Verify before saying something works
 
@@ -173,10 +189,11 @@ logs `tap '<label>'` for the button it visibly landed on, a `tele/bedroom/light`
 reading that moves when a lamp does, and an OTA that rolls back when the image is
 deliberately broken.
 
-Verified so far on the unit in hand: display, touch calibration, camera and
-button hit testing (taps on MY LAMP and UP resolved to those buttons with the
-right topic and payload); nothing yet on Wi-Fi, MQTT or OTA, because the panel
-is not provisioned.
+Verified so far on the unit in hand: display, touch calibration, camera, button
+hit testing (taps on MY LAMP and UP resolved to those buttons with the right
+topic and payload), Wi-Fi provisioning, MQTT to `mqtt2.mianos.com`, both OTA
+directions including the rollback window, and `/healthz`. The panel is
+provisioned, on `bedroom.mianos.com` (`131.84.1.63`), and running `ota_1`.
 
 Known rough edge: before the first state arrives, a toggle press sends `off`,
 because `isOn` starts false. On a lamp that is already off the first press looks

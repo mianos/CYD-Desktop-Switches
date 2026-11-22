@@ -530,7 +530,7 @@ extern "C" void app_main(void) {
   // ws-voice and mqttradar expose, so ./build.sh ota works here too.
   // Loaded before the web server starts so /healthz can report the live config.
   const cfg::UiConfig uiCfg = loadUiConfig(nvs, settings.sensorName);
-  static WebContext webctx(&wifi);
+  static WifiWebContext webctx(&wifi);
   static PanelWebServer web(&webctx, settings.mqttServer, settings.sensorName,
                             describeConfig(uiCfg), &s_wifiUp, &s_mqttUp);
   if (web.start() != ESP_OK) ESP_LOGE(TAG, "web server failed to start");

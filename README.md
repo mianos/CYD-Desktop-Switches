@@ -97,7 +97,8 @@ mosquitto_pub -h mqtt2.mianos.com -t cmnd/bedroom/ota \
   -m '{"url":"http://esp-builder.mianos.com/fw/bedroom_panel-<stamp>.bin"}'
 ```
 
-Progress arrives on `stat/bedroom/OTA`. Either path boots PENDING_VERIFY and is
+Progress arrives on `stat/bedroom/OTA` (it is a straight byte copy — 25 KB/s
+against a Python static server in testing). Either path boots PENDING_VERIFY and is
 rolled back automatically if the panel does not get back on the network within
 two minutes — see `otaVerifyTask()` in `main/main.cpp`.
 

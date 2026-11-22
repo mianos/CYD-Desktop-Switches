@@ -20,6 +20,7 @@ idf_component_register(SRCS "main.cpp" "Config.cpp" "Display.cpp" "LightSensor.c
                          nvs_flash
                          app_update
                          webserver
+                         wifiwebserver
                          nvsstoragemanager
                          wifimanager
                          settingsbase
