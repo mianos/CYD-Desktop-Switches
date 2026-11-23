@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <regex>
@@ -392,7 +393,7 @@ void wifiWatchdogTask(void* arg) {
 // Captured in app_main before WiFiManager starts, because its ESP-Touch fallback
 // blanks the stored config that esp_wifi_get_config() would otherwise return.
 wifi_config_t g_creds = {};
-bool g_haveCreds = false;
+std::atomic<bool> g_haveCreds{false};
 
 // Read the credentials the Wi-Fi driver keeps in NVS ("nvs.net80211"). Each is a
 // small header followed by the raw bytes (36 = u32 length + 32-byte SSID, 65 =
@@ -427,6 +428,63 @@ bool loadStoredWifiCreds(wifi_config_t& cfg) {
   return cfg.sta.ssid[0] != '\0';
 }
 
+// Provisioning without a phone. ESP-Touch needs a phone on the 2.4 GHz network,
+// but the panel is on a USB port on the builder or the Mac whenever it is being
+// worked on, so after an NVS wipe the console is the shorter path: send the SSID
+// and the password as two lines and let wifiBootstrapTask take it from there. It
+// always offers, and overwrites a stored pair if one is sent, which is the fix
+// for a bad ESP-Touch capture. It fills the same g_creds the stored-credential
+// path uses, so the reconnect loop takes over afterwards.
+void serialProvisionTask(void*) {
+  char line[2][96] = {};
+  ESP_LOGW(TAG, "unprovisioned: send <ssid> then <password> here, or use ESP-Touch");
+  for (int i = 0; i < 2;) {
+    if (!fgets(line[i], sizeof line[i], stdin)) {
+      vTaskDelay(pdMS_TO_TICKS(200));
+      continue;
+    }
+    size_t n = strlen(line[i]);
+    while (n > 0 && (line[i][n - 1] == '\n' || line[i][n - 1] == '\r')) line[i][--n] = '\0';
+    if (n == 0) continue;
+    ESP_LOGI(TAG, "serial provisioning: %s", i == 0 ? line[0] : "(password)");
+    i++;
+  }
+
+  wifi_config_t cfg = {};
+  strncpy(reinterpret_cast<char*>(cfg.sta.ssid), line[0], sizeof cfg.sta.ssid - 1);
+  strncpy(reinterpret_cast<char*>(cfg.sta.password), line[1], sizeof cfg.sta.password - 1);
+  cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+
+  // The driver refuses set_config while it is associating, and the bootstrap task
+  // re-issues esp_wifi_connect() every couple of seconds, so it would win the race
+  // on its own. Clear g_haveCreds first to park that loop, then retry the swap:
+  // until the old association is really down, set_config keeps coming back
+  // ESP_ERR_WIFI_STATE.
+  // The driver refuses set_config while it is associating and the state survives
+  // a plain disconnect, so stop the radio outright: from WIFI_STATE__INIT the
+  // config is accepted again. netifs and the app's handlers survive a stop/start,
+  // and g_haveCreds stays false across the swap so the reconnect loop cannot
+  // re-enter "connecting" behind us.
+  g_haveCreds.store(false);
+  esp_err_t err = ESP_ERR_WIFI_STATE;
+  for (int i = 0; i < 3 && err != ESP_OK; i++) {
+    esp_wifi_disconnect();
+    esp_wifi_stop();
+    vTaskDelay(pdMS_TO_TICKS(300));
+    err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+  }
+  g_creds = cfg;
+  g_haveCreds.store(true);  // the loop resumes, now on the new pair
+  esp_wifi_start();
+  if (err == ESP_OK) {
+    ESP_LOGI(TAG, "serial provisioning: joining '%s'", line[0]);
+    esp_wifi_connect();
+  } else {
+    ESP_LOGE(TAG, "serial provisioning: set_config failed (%s)", esp_err_to_name(err));
+  }
+  vTaskDelete(nullptr);
+}
+
 // Note on Wi-Fi bring-up: wifimanager keys its "already provisioned" check on the
 // network_provisioning record, but SmartConfig/ESP-Touch only stores the SSID and
 // password in the Wi-Fi NVS config and never writes that record. So after a
@@ -438,7 +496,7 @@ bool loadStoredWifiCreds(wifi_config_t& cfg) {
 // keep ESP-Touch stopped and re-issue esp_wifi_connect() until an IP arrives. With
 // no stored credentials we leave ESP-Touch alone so first-time provisioning works.
 void wifiBootstrapTask(void*) {
-  ESP_LOGI(TAG, "stored SSID: %s", g_haveCreds ? reinterpret_cast<char*>(g_creds.sta.ssid) : "(none)");
+  ESP_LOGI(TAG, "stored SSID: %s", g_haveCreds.load() ? reinterpret_cast<char*>(g_creds.sta.ssid) : "(none)");
 
   bool applied = false;
   bool stopped = false;
@@ -452,7 +510,7 @@ void wifiBootstrapTask(void*) {
       vTaskDelay(pdMS_TO_TICKS(5000));
       continue;
     }
-    if (!g_haveCreds) {  // genuinely unprovisioned: let ESP-Touch run
+    if (!g_haveCreds.load()) {  // genuinely unprovisioned: let ESP-Touch run
       vTaskDelay(pdMS_TO_TICKS(5000));
       continue;
     }
@@ -499,7 +557,7 @@ extern "C" void app_main(void) {
 
   // Capture the stored Wi-Fi credentials before WiFiManager can start its
   // ESP-Touch fallback; starting ESP-Touch clears the driver's persisted config.
-  g_haveCreds = loadStoredWifiCreds(g_creds);
+  g_haveCreds.store(loadStoredWifiCreds(g_creds));
 
   // WiFiManager's constructor loads this same record and applies it through
   // ESP_ERROR_CHECK, before app_main gets a say — so POST /set_hostname (which is
@@ -517,6 +575,7 @@ extern "C" void app_main(void) {
 
   // Wi-Fi: ESP-Touch v2 on first boot, else reconnect (wifimanager).
   static WiFiManager wifi(nvs, onIpEvent, nullptr);
+  xTaskCreate(serialProvisionTask, "serial_prov", 3072, nullptr, 3, nullptr);
   std::string host = settings.sensorName;
   wifi.configSetHostName(host);
   // The panel is mains-powered, so it does not need modem sleep. Sleeping until
