@@ -1,5 +1,6 @@
 #include "Ui.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -394,6 +395,34 @@ void drawScene() {
     }
   }
 
+  // Aiming preview: the camera's own view as a grey mosaic over the buttons. It
+  // is a diagnostic, so it covers the controls rather than fitting around them.
+  if (lightsensor::previewActive()) {
+    constexpr int kCell = 3;
+    constexpr int kPad = 6;
+    const int pw = lightsensor::kPreviewW * kCell;
+    const int ph = lightsensor::kPreviewH * kCell;
+    const int px = (board::kWidth - pw) / 2;
+    const int py = kStatusH + kPad;
+    if (px > 0 && py + ph + kPad < board::kHeight) {
+      static uint8_t grid[lightsensor::kPreviewW * lightsensor::kPreviewH];
+      static uint32_t seq = 0;
+      if (lightsensor::previewFrame(grid, &seq)) {
+        rect(px - 2, py - 2, pw + 4, ph + 4, rgb565(0, 150, 255));
+        rect(px, py, pw, ph, rgb565(0, 0, 0));
+        for (int gy = 0; gy < lightsensor::kPreviewH; gy++) {
+          for (int gx = 0; gx < lightsensor::kPreviewW; gx++) {
+            const uint8_t v = grid[gy * lightsensor::kPreviewW + gx];
+            // Gamma-lifted so a dim room still shows structure rather than black.
+            const uint8_t lifted = static_cast<uint8_t>(std::sqrt(v / 255.0f) * 255.0f);
+            rect(px + gx * kCell, py + gy * kCell, kCell, kCell,
+                 rgb565(lifted, lifted, lifted));
+          }
+        }
+      }
+    }
+  }
+
   // Footer: the clock, centred and quiet — it is a reference, not something to
   // read across the room, so it uses the same face as the ON/OFF state and no
   // seconds. Blank until SNTP has set the time (see startClock() in main.cpp).
@@ -542,6 +571,7 @@ void run() {
   }
 
   bool dirty = true;  // render once at startup
+  uint32_t previewSeq = 0;
   bool wasPressed = false;
   bool wasWifi = false, wasMqtt = false;
   long lastMinute = -1;  // footer clock, -1 = not synced yet
@@ -607,6 +637,15 @@ void run() {
     }
 
     if (s_stateDirty.exchange(false)) dirty = true;
+
+    // A new preview frame is a reason to repaint, and so is the moment the
+    // preview expires.
+    static uint32_t seenSeq = 0;
+    uint8_t scratch[lightsensor::kPreviewW * lightsensor::kPreviewH];
+    if (lightsensor::previewFrame(scratch, &seenSeq) && seenSeq != previewSeq) {
+      previewSeq = seenSeq;
+      dirty = true;
+    }
 
     // Repaint when the ambient reading moves, so the status figure tracks it
     // without a timer of its own.

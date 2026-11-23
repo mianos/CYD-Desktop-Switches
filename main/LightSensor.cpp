@@ -1,6 +1,7 @@
 #include "LightSensor.h"
 
 #include <cmath>
+#include <cstring>
 #include <utility>
 
 #include "Board.h"
@@ -21,6 +22,13 @@ portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 // Exponential smoothing: a lamp switching on or a cloud passing should move the
 // backlight, not flicker it.
 constexpr float kSmooth = 0.3f;
+
+// Preview state. The grid is a downsampled copy of the whole frame — for aiming,
+// not metering, so it is the full frame and not the centre crop.
+uint8_t s_grid[kPreviewW * kPreviewH];
+uint32_t s_seq = 0;
+bool s_preview = false;
+TickType_t s_previewUntil = 0;
 
 // Fixed exposure and gain (AEC value and AGC gain registers). OV2640 ranges are
 // roughly 0-1200 and 0-30. 400 saturated the top of the scale in ordinary room
@@ -65,6 +73,8 @@ int luxFor(float mean) {
 
 }  // namespace
 
+bool previewActive();
+
 bool init() {
     camera_config_t cfg = {};
     cfg.pin_pwdn = board::kCamPwdn;
@@ -93,7 +103,10 @@ bool init() {
     cfg.ledc_channel = LEDC_CHANNEL_1;
 
     cfg.pixel_format = PIXFORMAT_GRAYSCALE;  // luma only; no decode needed
-    cfg.frame_size = FRAMESIZE_QQVGA;        // 160x120, 19 KB
+    // 96x96: the smallest the sensor does, 9 KB instead of QQVGA's 19. A mean
+    // over the centre does not need more, and the preview is upscaled anyway —
+    // the mosaic is for aiming, not for looking at.
+    cfg.frame_size = FRAMESIZE_96X96;
     cfg.jpeg_quality = 12;
     cfg.fb_count = 1;
     cfg.fb_location = CAMERA_FB_IN_PSRAM;
@@ -142,7 +155,7 @@ bool sample() {
     // floor under the reading, and the lens vignettes out there anyway. Within
     // each row, every 8th pixel is plenty over 19 KB and keeps the task short
     // enough not to disturb the UI.
-    if (fb->width == 0 || fb->height == 0) {
+    if (fb->width < 8 || fb->height < 8) {
         esp_camera_fb_return(fb);
         return false;
     }
@@ -156,8 +169,28 @@ bool sample() {
             n++;
         }
     }
+    if (n == 0) {
+        esp_camera_fb_return(fb);
+        return false;
+    }
+
+    // Thumbnail for the aiming preview, from the whole frame — but only while
+    // somebody is looking at it. Metering alone does not need the grid, and
+    // building it on every sample is 1200 pixels of work for nothing.
+    if (previewActive()) {
+        const size_t fullX0 = fb->width / 8, fullX1 = fb->width - fb->width / 8;
+        const size_t fullY0 = fb->height / 8, fullY1 = fb->height - fb->height / 8;
+        for (int gy = 0; gy < kPreviewH; gy++) {
+            const size_t sy = fullY0 + (fullY1 - fullY0) * gy / kPreviewH;
+            for (int gx = 0; gx < kPreviewW; gx++) {
+                const size_t sx = fullX0 + (fullX1 - fullX0) * gx / kPreviewW;
+                s_grid[gy * kPreviewW + gx] = fb->buf[sy * fb->width + sx];
+            }
+        }
+        s_seq++;
+    }
+
     esp_camera_fb_return(fb);
-    if (n == 0) return false;
 
     const float raw = static_cast<float>(sum) / static_cast<float>(n);
 
@@ -181,6 +214,27 @@ const Reading& last() { return s_last; }
 
 void setCallback(std::function<void(const Reading&)> cb) { s_cb = std::move(cb); }
 
+void setPreview(bool on, uint32_t seconds) {
+    s_preview = on;
+    s_previewUntil = xTaskGetTickCount() + pdMS_TO_TICKS((seconds ? seconds : 30) * 1000);
+}
+
+bool previewActive() {
+    if (!s_preview) return false;
+    if ((int32_t)(xTaskGetTickCount() - s_previewUntil) >= 0) {
+        s_preview = false;
+        return false;
+    }
+    return true;
+}
+
+bool previewFrame(uint8_t* out, uint32_t* seq) {
+    if (!s_seq) return false;
+    memcpy(out, s_grid, sizeof s_grid);
+    if (seq) *seq = s_seq;
+    return true;
+}
+
 int brightnessFor(int floor, int ceiling) {
     if (ceiling < floor) ceiling = floor;
     portENTER_CRITICAL(&s_lock);
@@ -198,7 +252,9 @@ void run(uint32_t seconds) {
     // First frame is often dark while the sensor settles; take one and drop it.
     sample();
     while (true) {
-        vTaskDelay(pdMS_TO_TICKS(seconds * 1000));
+        // Aiming wants a live-ish picture; metering does not.
+        const uint32_t wait = previewActive() ? 1 : seconds;
+        vTaskDelay(pdMS_TO_TICKS(wait * 1000));
         sample();
     }
 }

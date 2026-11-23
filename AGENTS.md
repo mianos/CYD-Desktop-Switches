@@ -49,7 +49,10 @@ ported (ST7789, CST816D, backlight, camera pins), `idf.py build` completes for
    (308,223)` after correction — inside the frame at every corner, and the outer
    ~6 px is clamped because the presses land slightly inboard. A different board
    or a reflowed panel needs the four corners doing again.
-3. **The lux figure is invented.** `lightsensor` publishes a squared guess. It
+3. **The lux figure is invented, and doubly anchored.**  in
+    is valid only at the exposure and frame size next to it
+   (200 / 96x96) — changing either shifts the mean, as the size change already
+   did (81 -> 167 for the same room). Refit the table whenever they move. `lightsensor` publishes a squared guess. It
    has never been compared against a meter. `level` (0-100 mean grey) is the
    trustworthy half; treat `lux` as decoration.
 4. **No firmware HTTP server exists on esp-builder yet** (see Deploy). A

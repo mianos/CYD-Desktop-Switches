@@ -232,6 +232,18 @@ esp_err_t publishOtaProgress(MqttClient* mqtt, Settings* settings, int percent) 
   return ESP_OK;
 }
 
+// cmnd/<name>/cam {"on":1,"seconds":30} — show the camera's view for a while so
+// it can be aimed. Purely a diagnostic.
+esp_err_t handleCam(MqttClient*, const std::string&, const JsonWrapper& doc, void*) {
+  bool on = true;
+  int seconds = 30;
+  doc.GetField("on", on);
+  doc.GetField("seconds", seconds);
+  lightsensor::setPreview(on, seconds > 0 ? static_cast<uint32_t>(seconds) : 30);
+  ESP_LOGI(TAG, "camera preview %s for %ds", on ? "on" : "off", seconds);
+  return ESP_OK;
+}
+
 esp_err_t handleOta(MqttClient* mqtt, const std::string&, const JsonWrapper& doc, void*) {
   std::string url;
   doc.GetField("url", url);
@@ -540,6 +552,7 @@ extern "C" void app_main(void) {
   mqtt.registerHandler(base + "settings", std::regex(base + "settings"), handleSettings, &settings);
   mqtt.registerHandler(base + "config", std::regex(base + "config"), handleUiConfig, nullptr);
   mqtt.registerHandler(base + "ota", std::regex(base + "ota"), handleOta, nullptr);
+  mqtt.registerHandler(base + "cam", std::regex(base + "cam"), handleCam, nullptr);
   mqtt.start();
 
   xTaskCreate(mqttMonitorTask, "mqtt_mon", 4096, &mqtt, 5, nullptr);
@@ -567,13 +580,20 @@ extern "C" void app_main(void) {
   // The callback captures nothing: settings and the client are static locals,
   // and a by-reference capture of those is warned about under -Werror.
   lightsensor::setCallback([](const lightsensor::Reading& r) {
+    applyAutoBrightness();  // every sample, so the glass tracks
     if (!g_mqtt || !g_settings) return;
+    // ...but the broker does not need every one: previewing samples at 1 Hz and
+    // publishing that often is 60 messages a minute for a number that moves
+    // slowly. Five seconds is plenty for the automation.
+    static TickType_t lastPublish = 0;
+    const TickType_t nowTicks = xTaskGetTickCount();
+    if (lastPublish != 0 && nowTicks - lastPublish < pdMS_TO_TICKS(5000)) return;
+    lastPublish = nowTicks;
     JsonWrapper doc;
     doc.AddItem("mean", static_cast<int>(r.mean));
     doc.AddItem("level", r.level);
     doc.AddItem("lux", r.lux);
     g_mqtt->publish("tele/" + g_settings->sensorName + "/light", doc.ToString());
-    applyAutoBrightness();
   });
   if (lightsensor::init())
     xTaskCreate([](void* arg) { lightsensor::run(*static_cast<int*>(arg)); }, "light",

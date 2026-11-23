@@ -54,4 +54,17 @@ void run(uint32_t seconds);
 // in daylight. Compares against `floor`/`ceiling`, the range the user asked for.
 int brightnessFor(int floor, int ceiling);
 
+// --- Aiming preview ----------------------------------------------------------
+//
+// A small grey thumbnail of what the camera sees, so it can be pointed at the
+// room and the taped LEDs checked. One downsampled copy per frame; shown for a
+// few seconds at a time from cmnd/<name>/cam and sampled every second while up.
+constexpr int kPreviewW = 40;
+constexpr int kPreviewH = 30;
+
+void setPreview(bool on, uint32_t seconds = 30);
+bool previewActive();
+// Copies the latest thumbnail and bumps `seq`. False when there is none yet.
+bool previewFrame(uint8_t* out, uint32_t* seq);
+
 }  // namespace lightsensor
