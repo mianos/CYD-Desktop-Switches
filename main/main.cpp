@@ -183,6 +183,8 @@ Settings* g_settings = nullptr;
 NvsStorageManager* g_nvs = nullptr;
 MqttClient* g_mqtt = nullptr;
 
+void applyAutoBrightness();
+
 // cmnd/<name>/settings — apply + persist a partial settings JSON blob.
 esp_err_t handleSettings(MqttClient*, const std::string&, const JsonWrapper& doc, void* ctx) {
   auto* settings = static_cast<Settings*>(ctx);
@@ -194,10 +196,29 @@ esp_err_t handleSettings(MqttClient*, const std::string&, const JsonWrapper& doc
   settings->log();
   // Brightness is applied here rather than waiting for the next camera frame,
   // so a change is visible while the sender is still looking at the panel.
-  display::setBrightness(settings->autoDim
-                             ? lightsensor::brightnessFor(settings->brightFloor, settings->brightCeil)
-                             : settings->brightCeil);
+  applyAutoBrightness();
   return ESP_OK;
+}
+
+// Backlight, with a deadband. The camera's figure wanders by a percent or two
+// between frames even with the room unchanged, and following that exactly makes
+// the glass shimmer. Three points is below the step anyone notices.
+int s_appliedBrightness = -1;
+
+void applyAutoBrightness() {
+    if (!g_settings) return;
+    if (!g_settings->autoDim) {
+        if (s_appliedBrightness != g_settings->brightCeil) {
+            s_appliedBrightness = g_settings->brightCeil;
+            display::setBrightness(g_settings->brightCeil);
+        }
+        return;
+    }
+    const int want = lightsensor::brightnessFor(g_settings->brightFloor, g_settings->brightCeil);
+    if (s_appliedBrightness < 0 || abs(want - s_appliedBrightness) >= 3) {
+        s_appliedBrightness = want;
+        display::setBrightness(want);
+    }
 }
 
 // cmnd/<name>/ota {"url": "http://esp-builder/fw/bedroom_panel.bin"} — pull a
@@ -552,9 +573,7 @@ extern "C" void app_main(void) {
     doc.AddItem("level", r.level);
     doc.AddItem("lux", r.lux);
     g_mqtt->publish("tele/" + g_settings->sensorName + "/light", doc.ToString());
-    if (g_settings->autoDim)
-      display::setBrightness(
-          lightsensor::brightnessFor(g_settings->brightFloor, g_settings->brightCeil));
+    applyAutoBrightness();
   });
   if (lightsensor::init())
     xTaskCreate([](void* arg) { lightsensor::run(*static_cast<int*>(arg)); }, "light",

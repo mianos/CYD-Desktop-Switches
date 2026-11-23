@@ -43,7 +43,7 @@ struct Settings : SettingsBase {
     int  autoDim    = 1;    // 1 = the camera dims the glass, 0 = pin at brightCeil
     int  brightCeil = 80;   // % — ordinary daytime level
     int  brightFloor = 12;  // % — dark room, still readable
-    int  lightPollS = 30;   // camera sample interval
+    int  lightPollS = 15;   // camera sample interval
 
     explicit Settings(NvsStorageManager& nvs) : SettingsBase(nvs) {
         field("mqtt_server",  mqttServer);

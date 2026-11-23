@@ -13,6 +13,7 @@
 #include "Config.h"
 #include "Display.h"
 #include "JsonWrapper.h"
+#include "LightSensor.h"
 #include "MqttClient.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -329,6 +330,21 @@ void drawScene() {
   disc(x - 7, statusBase - 4, 2, wUp ? ledOk : ledBad);
   statusLeft = x - 9;
 
+  // Ambient light, read by the camera: a dim sun and the percentage, left of the
+  // connection LEDs. It takes its width back off the title below. The reading is
+  // a percentage rather than lux because lux spans four orders of magnitude and
+  // nobody reads "412" across a bedroom at night.
+  const lightsensor::Reading ambient = lightsensor::last();
+  if (ambient.valid) {
+    char pct[8];
+    snprintf(pct, sizeof pct, "%d%%", ambient.level);
+    const int pctW = textW(font::small, pct);
+    const int sunX = statusLeft - 8 - pctW - 9;
+    disc(sunX, statusBase - 4, 3, rgb565(210, 180, 80));
+    drawTextAt(font::small, sunX + 8, statusBase, pct, labelCol);
+    statusLeft = sunX - 8;
+  }
+
   // The name sits one step below the button labels: tracked, muted, and never
   // so wide that it runs under the LEDs.
   const int accentX = kGap + 4;
@@ -591,6 +607,15 @@ void run() {
     }
 
     if (s_stateDirty.exchange(false)) dirty = true;
+
+    // Repaint when the ambient reading moves, so the status figure tracks it
+    // without a timer of its own.
+    static int lastAmbient = -1;
+    const int ambientNow = lightsensor::last().valid ? lightsensor::last().level : -1;
+    if (ambientNow != lastAmbient) {
+      lastAmbient = ambientNow;
+      dirty = true;
+    }
 
     // Render only when something actually changed. No periodic redraw — the
     // screen stays still otherwise.
