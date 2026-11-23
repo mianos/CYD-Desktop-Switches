@@ -17,9 +17,9 @@ capability flags live in `main/boards/`, one header per board.
 
 | Part | Office (`esp32s3`) | Bedroom (`esp32`) |
 |---|---|---|
-| Board | Waveshare ESP32-S3-Touch-LCD-2 (SKU 29667), ESP32-S3R8, 8 MB PSRAM, 16 MB flash | Sunton ESP32-3248S035C, ESP32-WROOM-32, 4 MB flash |
-| Panel | 2" 240x320 ST7789 IPS | 3.5" 320x480 ST7796, BGR |
-| Touch | CST816D, I2C0 48/47 | GT911, I2C1 33/32, INT 21 / RST 25 |
+| Board | Waveshare ESP32-S3-Touch-LCD-2 (SKU 29667), ESP32-S3R8, 8 MB PSRAM, 16 MB flash | CYD ESP32-2432S028R, ESP32-WROOM-32, 4 MB flash (a 3.5" 3248S035C also has a header) |
+| Panel | 2" 240x320 ST7789 IPS | 2.8" 320x240 ILI9341, BGR |
+| Touch | CST816D, I2C0 48/47 | XPT2046 (resistive) on its own SPI3 bus, 25/32/39 |
 | Light | OV2640/OV5640 on the DVP header, **as a meter only** | LDR on ADC1 channel 6 |
 | Status LED | none | RGB on 4/16/17 |
 

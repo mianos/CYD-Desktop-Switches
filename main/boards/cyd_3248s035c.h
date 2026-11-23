@@ -21,7 +21,13 @@
 // Pins are from the Sunton board support package (ardnew/ESP32-3248S035), whose
 // own notes flag the resistive/capacitive difference. They are the wiring, not a
 // choice — do not move them to taste.
+#define BOARD_PANEL_ST7789 0
 #define BOARD_PANEL_ST7796 1
+#define BOARD_PANEL_ILI9341 0
+#define BOARD_TOUCH_I2C_CST816S 0
+#define BOARD_TOUCH_I2C_GT911 1
+#define BOARD_TOUCH_XPT2046 0
+#define BOARD_LED_ACTIVE_LOW 1
 #define BOARD_HAS_CAMERA 0
 #define BOARD_HAS_LDR 1
 #define BOARD_HAS_RGB_LED 1
@@ -85,10 +91,11 @@ constexpr bool kTouchMirrorY = false;
 // glass's portrait axes, so the long axis is 0-479 and the short one 0-319. They
 // are only sane starting values — a press lands roughly where it should, not
 // exactly, until the real numbers are recorded here.
-constexpr int kTouchRawLongMin  = 0;
-constexpr int kTouchRawLongMax  = 479;  // rawY -> screen X
-constexpr int kTouchRawShortMin = 0;
-constexpr int kTouchRawShortMax = 319;  // rawX -> screen Y, reversed
+constexpr bool kTouchTransposed = true;
+constexpr int kTouchRawXMin = 0;
+constexpr int kTouchRawXMax = 479;
+constexpr int kTouchRawYMin = 319;
+constexpr int kTouchRawYMax = 0;
 
 constexpr int kNativeW = 320;  // the glass, as the panel addresses it
 constexpr int kNativeH = 480;

@@ -41,9 +41,10 @@ constexpr char TAG[] = "ui";
 // numbers — press each corner and read `tap raw=` from the log.
 // Raw ranges belong to the glass, not to this file: they are the product of the
 // grid calibration done on the unit and live in the board header, so a different
-// panel carries its own numbers instead of editing these.
-constexpr int kRawLongMin = board::kTouchRawLongMin, kRawLongMax = board::kTouchRawLongMax;
-constexpr int kRawShortMin = board::kTouchRawShortMin, kRawShortMax = board::kTouchRawShortMax;
+// panel carries its own numbers instead of editing these. They are stored in
+// screen terms, already ordered whichever way that panel reads.
+constexpr int kRawXMin = board::kTouchRawXMin, kRawXMax = board::kTouchRawXMax;
+constexpr int kRawYMin = board::kTouchRawYMin, kRawYMax = board::kTouchRawYMax;
 
 constexpr TickType_t kFrameMs = pdMS_TO_TICKS(20);
 
@@ -59,14 +60,16 @@ int mapAxis(int v, int inMin, int inMax, int outMax) {
 
 // Convert a raw touch sample into landscape screen pixels.
 //
-// rawY runs left-to-right, so it maps straight onto screen X. rawX runs
-// top-to-bottom but backwards, so its range is handed to mapAxis in reverse
-// (high first) and it maps onto screen Y directly. The panel's own MV|MX
-// rotation is already accounted for by this pairing; if board::kMirrorX/kMirrorY
-// ever change, these two lines have to change with them.
+// A controller may report transposed against the glass; the board header says
+// whether this one does, and if so the raw axes are swapped first. Otherwise the
+// mapping is direct, with a reversed axis expressed by handing mapAxis its range
+// high-first. The panel's own MADCTL rotation is already accounted for by this
+// pairing; if board::kMirrorX/kMirrorY change, these two lines change with them.
 void touchToScreen(uint16_t rawX, uint16_t rawY, int* sx, int* sy) {
-  *sx = mapAxis(rawY, kRawLongMin, kRawLongMax, board::kWidth - 1);
-  *sy = mapAxis(rawX, kRawShortMax, kRawShortMin, board::kHeight - 1);
+  const uint16_t x = board::kTouchTransposed ? rawY : rawX;
+  const uint16_t y = board::kTouchTransposed ? rawX : rawY;
+  *sx = mapAxis(x, kRawXMin, kRawXMax, board::kWidth - 1);
+  *sy = mapAxis(y, kRawYMin, kRawYMax, board::kHeight - 1);
 }
 
 // The ESP32-S3 has PSRAM, but the band buffer still lives in internal DMA

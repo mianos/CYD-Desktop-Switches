@@ -1,10 +1,12 @@
 dependencies:
-  # Touch: CST816D (Waveshare office panel) or GT911 (CYD bedroom panel). Both
-  # are linked and Board.h compiles in one; see main/boards/.
+  # Touch: CST816D (Waveshare office panel) or GT911 (CYD 3.5). Both are linked
+  # and Board.h compiles in one; see main/boards/. The CYD 2.8's XPT2046 has no
+  # driver component and is read directly in Display.cpp.
   espressif/esp_lcd_touch_cst816s: "^1.1.2"
   espressif/esp_lcd_touch_gt911: "^1.2.1"
-  # Panels: ST7789 (Waveshare) or ST7796 (CYD).
+  # Panels: ST7789 (Waveshare), ST7796 (CYD 3.5) or ILI9341 (CYD 2.8).
   espressif/esp_lcd_st7796: "^1.5.0"
+  espressif/esp_lcd_ili9341: "^2.1.0"
   # Camera used as an ambient-light meter (see main/LightSensor.cpp). Only the
   # office board has one; the bedroom board reads its on-board LDR over ADC.
   espressif/esp32-camera: "^2.0.15"

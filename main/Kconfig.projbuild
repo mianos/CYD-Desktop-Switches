@@ -2,7 +2,7 @@ menu "Bedroom panel"
     choice PANEL_BOARD
         prompt "Board"
         default PANEL_BOARD_WAVESHARE_S3_LCD2 if IDF_TARGET_ESP32S3
-        default PANEL_BOARD_CYD_3248S035C if IDF_TARGET_ESP32
+        default PANEL_BOARD_CYD_2432S028R if IDF_TARGET_ESP32
         help
             The two boards are different machines, and the target SoC tells them
             apart, so this normally follows set-target and never needs touching:
@@ -14,9 +14,17 @@ menu "Bedroom panel"
             bool "Waveshare ESP32-S3-Touch-LCD-2 (office: camera + 16MB)"
             depends on IDF_TARGET_ESP32S3
 
+        config PANEL_BOARD_CYD_2432S028R
+            bool "CYD ESP32-2432S028R (bedroom: 2.8in, resistive)"
+            depends on IDF_TARGET_ESP32
+
         config PANEL_BOARD_CYD_3248S035C
             bool "Sunton ESP32-3248S035C (bedroom: 3.5in CYD, capacitive)"
             depends on IDF_TARGET_ESP32
+            help
+                The same CYD idea a size up. Capacitive, so check the listing:
+                boards sold as "C" exist that are resistive with an ILI9486, and
+                their touch shares the LCD's SPI bus at 2.5 MHz.
     endchoice
 
     config PANEL_BRIGHTNESS

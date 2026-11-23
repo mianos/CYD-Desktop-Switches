@@ -40,14 +40,17 @@ dimming, the camera light meter, button hit testing, Wi-Fi provisioning, MQTT,
 both OTA directions including the rollback window, and `/healthz`. That unit is
 provisioned as `bedroom` on `131.84.1.63`.
 
-**The board split is in progress.** The S3 module's ceramic antenna measures
+**The swap has been carried out.** The S3 module's ceramic antenna measures
 about -80 dBm on a bedside table and costs about a second per press, so that
-board moves to the office and the bedroom gets a CYD 3.5" on a WROOM module — a
-properly matched PCB antenna, at the cost of the camera (the on-board LDR
-replaces it as the light meter), the PSRAM and 12 MB of flash. Both targets
-build; **no CYD hardware has been touched yet.** Its pinout comes from the Sunton
-board support package and its touch ranges are placeholders, so expect to
-calibrate touch on the unit.
+board is now the office panel and the bedroom panel is the 2.8" CYD
+(ESP32-2432S028R) — a properly matched WROOM antenna, at the cost of the camera
+(the on-board LDR replaces it as the light meter), the PSRAM and the screen. The
+S3 is flashed, renamed `office` and carrying the office config (DESK, LIGHT,
+UP/STOP/DOWN). The CYD is flashed and boots, and its touch, display geometry and
+LDR are all working, but it still needs provisioning and a corner calibration.
+
+A 3.5" 3248S035C header exists too but has never run: its pins come from the
+Sunton BSP and its touch ranges are placeholders.
 
 Still guesses, on both boards:
 

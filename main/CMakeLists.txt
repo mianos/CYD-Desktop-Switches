@@ -11,6 +11,7 @@ idf_component_register(SRCS "main.cpp" "Config.cpp" "Display.cpp" "LightSensor.c
                          # always linked; Board.h picks one at compile time and
                          # the other costs a few hundred bytes of image.
                          esp_lcd_st7796
+                         esp_lcd_ili9341
                          esp_lcd_touch_gt911
                          esp_lcd_touch_cst816s
                          esp32-camera

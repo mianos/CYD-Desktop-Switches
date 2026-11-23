@@ -13,7 +13,13 @@
 // That is why it is the office panel now and the bedroom gets a WROOM instead.
 // The board has no RGB status LED either, so display::setLed() stays a no-op
 // here and the status is carried on the glass only.
+#define BOARD_PANEL_ST7789 1
 #define BOARD_PANEL_ST7796 0
+#define BOARD_PANEL_ILI9341 0
+#define BOARD_TOUCH_I2C_CST816S 1
+#define BOARD_TOUCH_I2C_GT911 0
+#define BOARD_TOUCH_XPT2046 0
+#define BOARD_LED_ACTIVE_LOW 0
 #define BOARD_HAS_CAMERA 1
 #define BOARD_HAS_LDR 0
 #define BOARD_HAS_RGB_LED 0
@@ -99,10 +105,14 @@ constexpr bool kTouchMirrorY = false;
 // Raw sample ranges this unit produced when calibrated on a grid, in the
 // controller's own axes: rawY runs along screen X, rawX runs down screen Y.
 // Ui.cpp maps through these, so they are per-panel, not universal.
-constexpr int kTouchRawLongMin  = 5;
-constexpr int kTouchRawLongMax  = 315;  // rawY -> screen X
-constexpr int kTouchRawShortMin = 5;
-constexpr int kTouchRawShortMax = 220;  // rawX -> screen Y, reversed
+// rawY runs along screen X and rawX down screen Y, so this board is transposed
+// and the pairs below are already in screen terms: X from rawY low to high, Y
+// from rawX high to low.
+constexpr bool kTouchTransposed = true;
+constexpr int kTouchRawXMin = 5;
+constexpr int kTouchRawXMax = 315;
+constexpr int kTouchRawYMin = 220;
+constexpr int kTouchRawYMax = 5;
 
 constexpr int kNativeW = 240;  // the glass, as the panel addresses it
 constexpr int kNativeH = 320;
