@@ -6,9 +6,11 @@ what is not.
 
 ## What this is
 
-A bedside control panel for the main bedroom, on a **Waveshare
-ESP32-S3-Touch-LCD-2**. It replaces an office panel built on a CYD
-("Cheap Yellow Display", ESP32-2432S028R).
+Two touch panels from one tree: a bedside control panel in the main bedroom and
+the office panel the project grew out of. The bedroom unit is a CYD 3.5"
+(ESP32-3248S035C, classic ESP32); the office unit is a **Waveshare
+ESP32-S3-Touch-LCD-2**. `TARGET` picks the board and Kconfig follows it — see
+`main/boards/`.
 
 - **Office panel (reference, working, deployed):**
   `~/.cline/data/workspaces/chat/cyd-display-test` — ESP32, ILI9341, XPT2046,
@@ -33,43 +35,47 @@ at `~/walocal/bedroompanel.git`. There is deliberately no Mac checkout.
 
 ## Status — read carefully
 
-**Done and verified:** project copied to `~/walocal/bedroompanel`, hardware layer
-ported (ST7789, CST816D, backlight, camera pins), `idf.py build` completes for
-`esp32s3` with no warnings in `main/`, image is 1.45 MiB in a 3.75 MiB slot.
+**Verified on the Waveshare S3 board:** display, touch calibration, backlight
+dimming, the camera light meter, button hit testing, Wi-Fi provisioning, MQTT,
+both OTA directions including the rollback window, and `/healthz`. That unit is
+provisioned as `bedroom` on `131.84.1.63`.
 
-**Not yet done — no hardware has been touched:**
+**The board split is in progress.** The S3 module's ceramic antenna measures
+about -80 dBm on a bedside table and costs about a second per press, so that
+board moves to the office and the bedroom gets a CYD 3.5" on a WROOM module — a
+properly matched PCB antenna, at the cost of the camera (the on-board LDR
+replaces it as the light meter), the PSRAM and 12 MB of flash. Both targets
+build; **no CYD hardware has been touched yet.** Its pinout comes from the Sunton
+board support package and its touch ranges are placeholders, so expect to
+calibrate touch on the unit.
 
-1. **Nothing has been flashed.** The board may not even be in hand. Do not claim
-   the display, touch, camera or Wi-Fi work until the user reports it.
-2. **Touch is calibrated on this unit** (2026-11-23) and the mapping in
-   `main/Ui.cpp` holds the measured values. The CST816D's axes come out
-   transposed against the panel: raw Y spans the 320-px axis left-to-right, raw
-   X spans the 240-px axis top-to-bottom *backwards*. Corner presses read
-   `(215,13) (198,309) (38,8) (10,310)` and map to `(8,18) (311,43) (16,198)
-   (308,223)` after correction — inside the frame at every corner, and the outer
-   ~6 px is clamped because the presses land slightly inboard. A different board
-   or a reflowed panel needs the four corners doing again.
-3. **The lux figure is invented, and doubly anchored.** `kLuxTable` in
-   `LightSensor.cpp` is valid only at the exposure and frame size next to it
-   (200 / 96x96) — changing either shifts the mean, as the size change already
-   did (81 -> 167 for the same room). Refit the table whenever they move. It has
-   never been compared against a meter; `level` (0-100 mean grey) is the
-   trustworthy half and `lux` is decoration until it is calibrated.
+Still guesses, on both boards:
 
-4. **The firmware server is slow.** ~25 KB/s, single-threaded, so a deploy takes
-   a minute or two. Fine for a bedside panel, painful for anything large.
+1. **The lux figure is invented.** `kLuxTable` exists twice, once per light
+   sensor, and each is valid only at the exposure and frame size beside it —
+   change either and it has to be refitted. `level` (0-100 mean) is the
+   trustworthy half; `lux` is decoration until it is compared against a meter.
 
-5. **The device IDs are placeholders.** See the table below.
+2. **The firmware server is slow.** ~25 KB/s, single-threaded, so a deploy takes
+   a minute or two.
+
+3. **The office panel has not been moved or provisioned.** It still carries the
+   `bedroom` identity. Re-provision it as `office` before the CYD comes up as
+   `bedroom` — two panels on one base topic collide.
 
 ## Devices the user named
 
 | Thing | Control | Known? |
 |---|---|---|
-| "my side lamp" | Zigbee switch via `zigbridge` | **address unknown** — `0xAAAA` |
-| "TJ's side lamp" | Zigbee switch via `zigbridge` | **address unknown** — `0xBBBB` |
-| Blinds | Tuya curtain motor, same as office: `EF00/0401` 0/1/2 | **address unknown** — `0xCCCC` |
-| Aircon | Node-RED (a flow, not a device) | **topic unknown** — assumed `cmnd/aircon/POWER` |
-| Fan | "another zigbee switch" — **not yet bought or paired** | **address unknown** — `0xDDDD`, and may not exist yet |
+| "my side lamp" | Zigbee switch via `zigbridge` | `0xDE62`, `Endpoint:1` |
+| "TJ's side lamp" | Zigbee switch via `zigbridge` | `0xC71F`, `Endpoint:1` |
+| Blinds | Tuya curtain motor, same as office: `EF00/0401` 0/1/2 | `0xFE45`, `Endpoint:1` |
+| Aircon | Tasmota IR blaster `irbed`, IRHVAC | `cmnd/irbed/IRHVAC` |
+| Fan | Zigbee switch via `zigbridge` | `0x519F`, `Endpoint:1` |
+
+`bedroom-config.local.json` holds these and is the file `deploy.sh` pushes. The
+aircon blaster was offline (no ARP, DHCP, ping or LWT) as of the last check, so
+its buttons did nothing — verify it before blaming the panel.
 
 The office values, for shape only — they are a *different* motor and lamp and
 must not be copied in: `0xB6FC` desk lamp, `0x5149` blind, `cmnd/officelight/POWER`.
@@ -106,20 +112,30 @@ Possible additions the user mentioned or would likely want, in rough order:
 
 ## Hardware notes that are easy to get wrong
 
-Pin map, orientation and camera pins live in `main/Board.h` and come from
-Waveshare's own ESP-IDF demo, not from guesswork. Specific traps:
+`main/Board.h` only selects a board; the pins, geometry, orientation and touch
+ranges live in `main/boards/<board>.h`, from Waveshare's ESP-IDF demo and the
+Sunton BSP respectively, not from guesswork. Specific traps:
 
-- **No RGB LED.** The CYD had one; `display::setLed()` is a no-op here and the
-  UI still calls it. Do not "restore" it by driving random pins.
-- **Backlight is GPIO 1 on LEDC timer 0 / channel 0.** The camera's XCLK must
-  therefore use timer 1 / channel 1 (`LightSensor.cpp` does); the camera driver's
+- **Boards differ in capability, not just pins.** `BOARD_HAS_CAMERA`,
+  `BOARD_HAS_LDR`, `BOARD_HAS_RGB_LED` and `BOARD_PANEL_ST7796` are 0/1 macros
+  usable with `#if`. The S3 board has no RGB LED and the CYD has no camera; code
+  that assumes either must go through the macro.
+- **The CYD's "C" suffix is not trustworthy.** Boards sold as 3248S035C exist
+  that are resistive (XPT2046) with an ILI9486, and the stock wiring puts
+  XPT2046 on the LCD's SPI bus, capping it at 2.5 MHz — about a second per
+  repaint. Check on arrival: a GT911 answers at I2C 0x5D and 0x14.
+- **Backlight is LEDC timer 0 / channel 0** (GPIO 1 on the S3 board, 27 on the
+  CYD). The camera's XCLK must therefore use timer 1 / channel 1
+  (`LightSensor.cpp` does) and the status LED timer 2; the camera driver's
   default is timer 0 / channel 0 and silently reprograms the backlight.
 - **Camera SCCB is 21/16, touch I2C is 47/48.** Different buses; IDF v6 needs
   `i2c_master` (the legacy port API is gone) — see `initTouch()`.
-- **Panel needs `invert_color(true)`** or the whole picture is a negative.
+- **The S3 panel needs `invert_color(true)`** or the whole picture is a negative;
+  the ST7796 does not want it. The CYD is driven in BGR.
 - **SPI runs at 40 MHz** deliberately. The vendor demo proves 80 MHz; raise it
   only after a full panel has been proven at 40 on the actual unit.
-- The board's console is the Type-C USB-Serial-JTAG; there is no UART bridge.
+- The S3 board's console is the Type-C USB-Serial-JTAG with no UART bridge; the
+  CYD has a CP2102 and a real UART.
 
 ## Design constraints to keep
 
@@ -129,8 +145,9 @@ Waveshare's own ESP-IDF demo, not from guesswork. Specific traps:
   `Config.h` and the README table.
 - **Toggles send an explicit on/off from last known state**, never a bare
   "toggle", so a stale state cannot invert a press.
-- **Rendering is banded** (`kBandH` 24) into internal DMA heap. PSRAM is for the
-  camera only; do not move the band buffer there casually.
+- **Rendering is banded** (`kBandH` 24) into internal DMA heap. On the S3 board
+  PSRAM is for the camera only; on the CYD there is none, so nothing may assume
+  it. Do not move the band buffer to PSRAM casually.
 - Comments explain *why*, in prose, and are worth keeping accurate. The office
   project's comments are the record of several dead ends.
 
@@ -166,7 +183,8 @@ One command, on the builder:
 
 ```bash
 ssh esp-builder
-cd ~/walocal/bedroompanel && ./deploy.sh
+cd ~/walocal/bedroompanel && ./deploy.sh          # office target (esp32s3)
+TARGET=esp32 ./build.sh                            # bedroom target, no deploy yet
 ```
 
 `deploy.sh` builds, copies the image into `~/firmware`, and publishes
@@ -199,11 +217,12 @@ Host facts worth not rediscovering:
 ## Verify before saying something works
 
 ```bash
-./build.sh                                   # must stay warning-free in main/
+TARGET=esp32 ./build.sh                      # must stay warning-free in main/
 grep -c 'warning:' /tmp/bedroom_build.log
 ```
 
-Then, on hardware: the boot log's `ST7789 320x240 up, touch ok` line, a tap that
+Then, on hardware: the boot log's `ST7789 320x240 up, touch ok` /
+`ST7796 480x320 up, touch ok` line, a tap that
 logs `tap '<label>'` for the button it visibly landed on, a `tele/bedroom/light`
 reading that moves when a lamp does, and an OTA that rolls back when the image is
 deliberately broken.

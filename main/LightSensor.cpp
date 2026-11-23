@@ -5,11 +5,16 @@
 #include <utility>
 
 #include "Board.h"
-#include "esp_camera.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
+#if BOARD_HAS_CAMERA
+#include "esp_camera.h"
+#endif
+#if BOARD_HAS_LDR
+#include "esp_adc/adc_oneshot.h"
+#endif
 
 namespace lightsensor {
 namespace {
@@ -28,18 +33,40 @@ constexpr float kSmooth = 0.3f;
 constexpr float kSmoothJump = 0.85f;
 constexpr float kJumpLight = 25.0f;  // mean counts, roughly a lamp
 
-// Preview state. The grid is a downsampled copy of the whole frame — for aiming,
-// not metering, so it is the full frame and not the centre crop.
+// Preview state. The grid is a downsampled copy of the frame — for aiming, not
+// metering, so it is the full frame and not the centre crop. The LDR has no
+// preview: previewFrame() stays false because s_seq never advances.
 uint8_t s_grid[kPreviewW * kPreviewH];
 uint32_t s_seq = 0;
 bool s_preview = false;
 TickType_t s_previewUntil = 0;
+bool s_ready = false;
+
+struct LuxPoint {
+    int mean;
+    int lux;
+};
+
+// Straight-line interpolation through a table, clamped at both ends.
+int interpolate(const LuxPoint* table, int n, float mean) {
+    if (mean <= table[0].mean) return table[0].lux;
+    for (int i = 1; i < n; i++) {
+        if (mean <= table[i].mean) {
+            const LuxPoint& a = table[i - 1];
+            const LuxPoint& b = table[i];
+            const float t = (mean - a.mean) / static_cast<float>(b.mean - a.mean);
+            return static_cast<int>(a.lux + t * (b.lux - a.lux));
+        }
+    }
+    return table[n - 1].lux;
+}
+
+#if BOARD_HAS_CAMERA
 
 // Fixed exposure and gain (AEC value and AGC gain registers). OV2640 ranges are
-// roughly 0-1200 and 0-30. 400 saturated the top of the scale in ordinary room
-// light; 400 sits an ordinary room mid-scale, which is where a meter wants to be. The
-// frame rate is not settable through this driver API, so the dark end is bounded
-// by the exposure ceiling rather than by frame length.
+// roughly 0-1200 and 0-30. 400 sits an ordinary room mid-scale, which is where a
+// meter wants to be. The frame rate is not settable through this driver API, so
+// the dark end is bounded by the exposure ceiling rather than by frame length.
 constexpr int kExposure = 400;
 constexpr int kGain = 2;
 
@@ -52,29 +79,10 @@ constexpr int kGain = 2;
 // Deliberately measured rather than computed: the sensor applies gamma, the lens
 // vignettes and the module's IR-cut filter is not perfectly sharp, so a formula
 // fitted to the datasheet lands within an order of magnitude at best.
-struct LuxPoint {
-    int mean;
-    int lux;
-};
 constexpr LuxPoint kLuxTable[] = {
     {0, 0},     {5, 1},     {15, 3},    {30, 10},   {60, 30},
     {100, 80},  {150, 200}, {200, 500}, {240, 1200}, {255, 2000},
 };
-
-// Straight-line interpolation through kLuxTable, clamped at both ends.
-int luxFor(float mean) {
-    constexpr int n = sizeof(kLuxTable) / sizeof(kLuxTable[0]);
-    if (mean <= kLuxTable[0].mean) return kLuxTable[0].lux;
-    for (int i = 1; i < n; i++) {
-        if (mean <= kLuxTable[i].mean) {
-            const LuxPoint& a = kLuxTable[i - 1];
-            const LuxPoint& b = kLuxTable[i];
-            const float t = (mean - a.mean) / static_cast<float>(b.mean - a.mean);
-            return static_cast<int>(a.lux + t * (b.lux - a.lux));
-        }
-    }
-    return kLuxTable[n - 1].lux;
-}
 
 // One grab, mean of the whole frame, for the boot-time exposure sweep.
 int probeMean() {
@@ -89,9 +97,26 @@ int probeMean() {
     return n ? static_cast<int>(sum / n) : -1;
 }
 
+#else  // BOARD_HAS_LDR
+
+// mean grey -> lux for the divider. Guesswork of the same standing as the camera
+// table, and unusable until it is fitted against a real meter: an LDR's response
+// is steeply nonlinear and every batch differs. The shape is right (dark at 0,
+// daylight at the top), the numbers are not.
+constexpr LuxPoint kLuxTable[] = {
+    {0, 0},    {10, 1},   {25, 3},   {45, 10},   {70, 30},
+    {100, 100}, {140, 300}, {180, 800}, {220, 2000}, {255, 5000},
+};
+
+adc_oneshot_unit_handle_t s_adc = nullptr;
+
+#endif
+
 }  // namespace
 
 bool previewActive();
+
+#if BOARD_HAS_CAMERA
 
 bool init() {
     camera_config_t cfg = {};
@@ -177,11 +202,13 @@ bool init() {
         }
         s->set_aec_value(s, kExposure);
     }
+    s_ready = true;
     ESP_LOGI(TAG, "camera up as a light meter");
     return true;
 }
 
-bool sample() {
+// One sample: mean over the centre crop, plus the aiming grid while it is up.
+bool grab(float* out) {
     camera_fb_t* fb = esp_camera_fb_get();
     if (!fb) {
         ESP_LOGW(TAG, "frame grab failed");
@@ -228,6 +255,7 @@ bool sample() {
         s_seq++;
     }
 
+    const float raw = static_cast<float>(sum) / static_cast<float>(n);
     esp_camera_fb_return(fb);
 
     static bool logged = false;
@@ -237,7 +265,63 @@ bool sample() {
                  (unsigned)fb->width, (unsigned)fb->height);
     }
 
-    const float raw = static_cast<float>(sum) / static_cast<float>(n);
+    *out = raw;
+    return true;
+}
+
+#else  // BOARD_HAS_LDR
+
+bool init() {
+    adc_oneshot_unit_init_cfg_t unit = {};
+    unit.unit_id = ADC_UNIT_1;
+    unit.ulp_mode = ADC_ULP_MODE_DISABLE;
+    if (adc_oneshot_new_unit(&unit, &s_adc) != ESP_OK) {
+        ESP_LOGW(TAG, "ADC1 init failed; light sensing disabled");
+        return false;
+    }
+
+    adc_oneshot_chan_cfg_t chan = {};
+    // 12 dB is the widest span this attenuator offers and the divider uses most
+    // of it; the number only has to be monotonic, not accurate.
+    chan.atten = ADC_ATTEN_DB_12;
+    chan.bitwidth = ADC_BITWIDTH_DEFAULT;
+    if (adc_oneshot_config_channel(s_adc, static_cast<adc_channel_t>(board::kLdrAdcChannel), &chan) !=
+        ESP_OK) {
+        ESP_LOGW(TAG, "LDR channel config failed; light sensing disabled");
+        adc_oneshot_del_unit(s_adc);
+        s_adc = nullptr;
+        return false;
+    }
+    s_ready = true;
+    ESP_LOGI(TAG, "LDR up as a light meter on ADC1 channel %d", board::kLdrAdcChannel);
+    return true;
+}
+
+// Averaged over a handful of reads: a single ADC sample on this part is worth
+// about two bits, and the divider's source impedance is high enough to notice.
+bool grab(float* out) {
+    uint32_t sum = 0;
+    constexpr int kReads = 16;
+    for (int i = 0; i < kReads; i++) {
+        int raw = 0;
+        if (adc_oneshot_read(s_adc, static_cast<adc_channel_t>(board::kLdrAdcChannel), &raw) != ESP_OK)
+            return false;
+        sum += static_cast<uint32_t>(raw);
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+    float mean = static_cast<float>(sum) / kReads * 255.0f / 4095.0f;
+    if (board::kLdrInverted) mean = 255.0f - mean;
+    *out = mean;
+    return true;
+}
+
+#endif
+
+bool sample() {
+    if (!s_ready) return false;
+
+    float raw = 0;
+    if (!grab(&raw)) return false;
 
     Reading r;
     r.valid = true;
@@ -245,8 +329,7 @@ bool sample() {
     const float weight = jumped ? kSmoothJump : kSmooth;
     r.mean = s_last.valid ? s_last.mean + weight * (raw - s_last.mean) : raw;
     r.level = static_cast<int>(r.mean * 100.0f / 255.0f + 0.5f);
-    // Rough only: the sensor's gamma is unknown, so lux is a squared guess.
-    r.lux = luxFor(r.mean);
+    r.lux = interpolate(kLuxTable, sizeof(kLuxTable) / sizeof(kLuxTable[0]), r.mean);
 
     portENTER_CRITICAL(&s_lock);
     s_last = r;

@@ -39,8 +39,11 @@ constexpr char TAG[] = "ui";
 // The ranges are the measured edge values, widened slightly to account for the
 // presses landing a few pixels inside the bezel. Calibrating again is four
 // numbers — press each corner and read `tap raw=` from the log.
-constexpr int kRawLongMin = 5, kRawLongMax = 315;    // rawY, along screen X
-constexpr int kRawShortMin = 5, kRawShortMax = 220;  // rawX, down screen Y
+// Raw ranges belong to the glass, not to this file: they are the product of the
+// grid calibration done on the unit and live in the board header, so a different
+// panel carries its own numbers instead of editing these.
+constexpr int kRawLongMin = board::kTouchRawLongMin, kRawLongMax = board::kTouchRawLongMax;
+constexpr int kRawShortMin = board::kTouchRawShortMin, kRawShortMax = board::kTouchRawShortMax;
 
 constexpr TickType_t kFrameMs = pdMS_TO_TICKS(20);
 

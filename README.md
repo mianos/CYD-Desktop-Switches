@@ -1,8 +1,8 @@
 # bedroompanel — bedside control panel
 
-ESP-IDF firmware for a **Waveshare ESP32-S3-Touch-LCD-2** beside the bed: two
-reading lamps, the blinds, the aircon and the fan, on a touchscreen that also
-dims itself against the room light.
+ESP-IDF firmware for two touch panels: one beside the bed, and the office panel
+the project grew out of. Two reading lamps, the blinds, the aircon and the fan, on
+a touchscreen that also dims itself against the room light.
 
 Ported from the office panel (`cyd-display-test`, a "Cheap Yellow Display"), and
 it keeps that project's central design point: **the firmware knows nothing about
@@ -11,19 +11,27 @@ a JSON config, so the layout and the devices are data, not code.
 
 ## Hardware
 
-| Part | Detail |
-|---|---|
-| Board | Waveshare ESP32-S3-Touch-LCD-2 (SKU 29667), ESP32-S3R8, 8 MB PSRAM, 16 MB flash |
-| Panel | 2" 240x320 ST7789 IPS, landscape, LEDC backlight on GPIO 1 |
-| Touch | CST816D capacitive, I2C0 48/47 |
-| Camera | OV2640/OV5640 header, used **only as an ambient-light meter** |
-| IMU | QMI8658 on I2C0 (present, not used yet — see AGENTS.md) |
+Two boards, one codebase. The Kconfig board choice follows the target SoC, so
+`TARGET` is all that ever has to be said; pins, geometry, orientation and
+capability flags live in `main/boards/`, one header per board.
 
-Pin map, orientation and the camera's DVP pins are all in `main/Board.h`, taken
-from Waveshare's own ESP-IDF demo rather than guessed.
+| Part | Office (`esp32s3`) | Bedroom (`esp32`) |
+|---|---|---|
+| Board | Waveshare ESP32-S3-Touch-LCD-2 (SKU 29667), ESP32-S3R8, 8 MB PSRAM, 16 MB flash | Sunton ESP32-3248S035C, ESP32-WROOM-32, 4 MB flash |
+| Panel | 2" 240x320 ST7789 IPS | 3.5" 320x480 ST7796, BGR |
+| Touch | CST816D, I2C0 48/47 | GT911, I2C1 33/32, INT 21 / RST 25 |
+| Light | OV2640/OV5640 on the DVP header, **as a meter only** | LDR on ADC1 channel 6 |
+| Status LED | none | RGB on 4/16/17 |
 
-There is no RGB status LED on this board (the CYD had one), so `display::setLed()`
-is a no-op and Wi-Fi/MQTT state shows in the status bar only.
+Pin maps come from each board's own source — Waveshare's ESP-IDF demo, and the
+Sunton board support package — rather than guesswork. Each board also carries its
+own measured touch ranges, so calibration travels with the glass.
+
+Why the split: the S3 module carries a ceramic chip antenna with no keep-out and
+measures about −80 dBm on a bedside table, which costs about a second on every
+press. The bedroom is the room where that matters, so it gets the WROOM's PCB
+antenna; the office keeps the camera, the PSRAM and the 16 MB. Both retain
+dual-OTA and rollback — 3.75 MiB slots in 16 MB, 1.875 MiB in 4 MB.
 
 ## What it does
 
@@ -88,10 +96,18 @@ Builds run on **esp-builder**, not the Mac — one command, from anywhere:
 ssh esp-builder 'cd ~/walocal/bedroompanel && ./deploy.sh'
 ```
 
-That builds, publishes the image to `~/firmware` and tells the panel to pull it
+That builds the office image, publishes the image to `~/firmware` and tells the panel to pull it
 (`cmnd/bedroom/ota`), following progress on `stat/bedroom/OTA`. Initial USB
 flashing needs the panel on the desk with the Type-C cable; `./build.sh monitor`
 still works there if a serial port is present.
+
+The bedroom panel is the `esp32` target and keeps its own build directory and
+`sdkconfig.esp32`, so switching targets does not cost it its provisioning:
+
+```bash
+TARGET=esp32 ./build.sh
+TARGET=esp32 ./build.sh ota bedroom.mianos.com
+```
 
 Pushing is also available as an escape hatch: `./build.sh ota bedroom.mianos.com`.
 
@@ -109,7 +125,11 @@ up there in one request.
 
 ## Touch calibration
 
-Calibrated on the unit in hand: the CST816D's axes are transposed against the
-panel, so `main/Ui.cpp` maps raw Y onto screen X and reversed raw X onto screen
-Y, with the measured edge values as its ranges. Each press logs its raw pair, so
-recalibration is four corner presses and four numbers.
+Per board, stored in its header (`kTouchRaw*`) and applied by `main/Ui.cpp`, which
+maps raw Y onto screen X and reversed raw X onto screen Y. Each press logs its raw
+pair, so recalibration is four corner presses and four numbers.
+
+The office panel is calibrated: the CST816D's axes are transposed against the
+panel and its measured edges are recorded. The bedroom board's numbers are
+placeholders until its unit is calibrated — a press lands roughly right, not
+exactly.

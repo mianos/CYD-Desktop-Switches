@@ -1,0 +1,19 @@
+# Office panel: Waveshare ESP32-S3-Touch-LCD-2.
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+
+# The only console is the Type-C USB port, which enumerates as the S3's built-in
+# USB-Serial-JTAG. There is no UART bridge to fall back on.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# 8MB octal PSRAM (ESP32-S3R8). The camera puts its frame buffer there and the
+# panel's redraw path is internal RAM, so this is for the camera only.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+
+# Dual OTA in 16MB — far more than the image needs, sized so it can grow on a
+# panel that is already mounted. See partitions.csv.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"

@@ -1,0 +1,16 @@
+# Bedroom panel: Sunton ESP32-3248S035C (3.5" CYD, capacitive touch).
+CONFIG_IDF_TARGET="esp32"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# No PSRAM on a WROOM-32. The redraw path is a 480-pixel-wide band in internal
+# RAM and the sprite/grid buffers are static, so nothing needs it.
+# CONFIG_SPIRAM is not set
+
+# Console on UART0: this board's USB port is a CP2102 bridge, so there is a real
+# UART to fall back on and no USB-Serial-JTAG peripheral to use.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+
+# Dual OTA in 4MB. Same shape as the office board, 1.875M slots; see
+# partitions-4mb.csv for why the second slot stays.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-4mb.csv"

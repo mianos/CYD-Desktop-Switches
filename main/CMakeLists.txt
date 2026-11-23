@@ -7,8 +7,14 @@ idf_component_register(SRCS "main.cpp" "Config.cpp" "Display.cpp" "LightSensor.c
                        REQUIRES
                          esp_lcd
                          esp_lcd_touch
+                         # Both panel drivers and both touch controllers are
+                         # always linked; Board.h picks one at compile time and
+                         # the other costs a few hundred bytes of image.
+                         esp_lcd_st7796
+                         esp_lcd_touch_gt911
                          esp_lcd_touch_cst816s
                          esp32-camera
+                         esp_adc
                          esp_https_ota
                          esp_driver_i2c
                          esp_driver_spi

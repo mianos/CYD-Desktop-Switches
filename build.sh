@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
-# Build wrapper: ./build.sh [flash|monitor|ota <host>]. Sets the esp32s3 target on first run.
+# Build wrapper: ./build.sh [flash|monitor|ota <host>]. Sets the target on first run.
 #
 # Builds on the Mac and on esp-builder. The two hosts have different IDF checkouts
 # and different serial ports, so both are resolved per platform rather than
 # hardcoded — esp-builder is where this belongs now, and it has neither
 # /Users/robertfowler paths nor /dev/cu.* devices.
+#
+# TARGET selects the board (the Kconfig board choice follows the target, see
+# main/Kconfig.projbuild). It defaults to esp32s3, the office panel. The bedroom
+# panel is:
+#
+#     TARGET=esp32 ./build.sh
+#
+# The two keep separate build directories and separate sdkconfig files, so
+# switching between them does not throw away the other's configuration — and in
+# particular does not cost the bedroom panel its provisioning.
 set -e
 set -o pipefail
 
@@ -20,23 +30,31 @@ export IDF_PATH
 . "$IDF_PATH/export.sh" >/dev/null 2>&1
 cd "$(dirname "$0")"
 
+TARGET=${TARGET:-esp32s3}
+case "$TARGET" in
+    esp32s3) BUILD_DIR=build;      SDKCONFIG=sdkconfig ;;
+    esp32)   BUILD_DIR=build-esp32; SDKCONFIG=sdkconfig.esp32 ;;
+    *) echo "unsupported TARGET=$TARGET (esp32s3 or esp32)" >&2; exit 1 ;;
+esac
+IDF_ARGS=(-B "$BUILD_DIR" -D "SDKCONFIG=$SDKCONFIG")
+
 if [ -z "${PORT:-}" ]; then
-    PORT=$(ls /dev/cu.usbmodem* /dev/ttyACM* 2>/dev/null | head -1 || true)
+    PORT=$(ls /dev/cu.usbmodem* /dev/ttyACM* /dev/ttyUSB* 2>/dev/null | head -1 || true)
 fi
 
-if [ ! -f sdkconfig ] || ! grep -q 'CONFIG_IDF_TARGET="esp32s3"' sdkconfig 2>/dev/null; then
-    idf.py set-target esp32s3
+if [ ! -f "$SDKCONFIG" ] || ! grep -q "CONFIG_IDF_TARGET=\"$TARGET\"" "$SDKCONFIG" 2>/dev/null; then
+    idf.py "${IDF_ARGS[@]}" set-target "$TARGET"
 fi
-idf.py build 2>&1 | tee /tmp/bedroom_build.log | tail -n 40
+idf.py "${IDF_ARGS[@]}" build 2>&1 | tee /tmp/bedroom_build.log | tail -n 40
 
 case "$1" in
     flash)
         [ -n "$PORT" ] || { echo "no serial port found; set PORT=" >&2; exit 1; }
-        idf.py -p "$PORT" flash
+        idf.py "${IDF_ARGS[@]}" -p "$PORT" flash
         ;;
     monitor)
         [ -n "$PORT" ] || { echo "no serial port found; set PORT=" >&2; exit 1; }
-        idf.py -p "$PORT" flash monitor
+        idf.py "${IDF_ARGS[@]}" -p "$PORT" flash monitor
         ;;
     ota)
         # Push the freshly built image to a running panel over the LAN:
@@ -52,7 +70,7 @@ case "$1" in
         fi
         # 'Expect:' off: esp_http_server never sends 100-continue, so curl would
         # otherwise stall for a second before uploading the body.
-        curl -fsS -H 'Expect:' --data-binary "@build/bedroom_panel.bin" "http://$HOST/firmware"
+        curl -fsS -H 'Expect:' --data-binary "@$BUILD_DIR/bedroom_panel.bin" "http://$HOST/firmware"
         echo
         ;;
 esac

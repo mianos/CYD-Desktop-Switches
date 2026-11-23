@@ -1,11 +1,31 @@
 menu "Bedroom panel"
+    choice PANEL_BOARD
+        prompt "Board"
+        default PANEL_BOARD_WAVESHARE_S3_LCD2 if IDF_TARGET_ESP32S3
+        default PANEL_BOARD_CYD_3248S035C if IDF_TARGET_ESP32
+        help
+            The two boards are different machines, and the target SoC tells them
+            apart, so this normally follows set-target and never needs touching:
+            an esp32s3 build is the Waveshare in the office, an esp32 build is
+            the CYD in the bedroom. Pins and capability flags per board live in
+            main/boards/.
+
+        config PANEL_BOARD_WAVESHARE_S3_LCD2
+            bool "Waveshare ESP32-S3-Touch-LCD-2 (office: camera + 16MB)"
+            depends on IDF_TARGET_ESP32S3
+
+        config PANEL_BOARD_CYD_3248S035C
+            bool "Sunton ESP32-3248S035C (bedroom: 3.5in CYD, capacitive)"
+            depends on IDF_TARGET_ESP32
+    endchoice
+
     config PANEL_BRIGHTNESS
         int "Backlight ceiling at boot (%)"
         range 1 100
         default 80
         help
-            Backlight level used until the camera light sensor has produced a
-            reading, and the level a panel with auto_dim off stays at. Kept as a
-            compiled default; light_poll_s / bright_floor / bright_ceil in
+            Backlight level used until the light sensor has produced a reading,
+            and the level a panel with auto_dim off stays at. Kept as a compiled
+            default; light_poll_s / bright_floor / bright_ceil in
             cmnd/bedroom/settings override it at runtime.
 endmenu

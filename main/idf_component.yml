@@ -1,7 +1,12 @@
 dependencies:
-  # Touch: CST816D capacitive controller on the ESP32-S3-Touch-LCD-2.
+  # Touch: CST816D (Waveshare office panel) or GT911 (CYD bedroom panel). Both
+  # are linked and Board.h compiles in one; see main/boards/.
   espressif/esp_lcd_touch_cst816s: "^1.1.2"
-  # Camera used as an ambient-light meter (see main/LightSensor.cpp).
+  espressif/esp_lcd_touch_gt911: "^1.2.1"
+  # Panels: ST7789 (Waveshare) or ST7796 (CYD).
+  espressif/esp_lcd_st7796: "^1.5.0"
+  # Camera used as an ambient-light meter (see main/LightSensor.cpp). Only the
+  # office board has one; the bedroom board reads its on-board LDR over ADC.
   espressif/esp32-camera: "^2.0.15"
   # MQTT and cJSON are now managed components in IDF v6.
   espressif/mqtt: "*"
@@ -39,7 +44,7 @@ dependencies:
     git: git@github.com:mianos/mianesp.git
     path: components/wifiwebserver
     version: main
-  # Pull OTA: cmnd/bedroom/ota {"url": ...}. This is how esp-builder deploys.
+  # Pull OTA: cmnd/<name>/ota {"url": ...}. This is how esp-builder deploys.
   otawrapper:
     git: git@github.com:mianos/mianesp.git
     path: components/otawrapper

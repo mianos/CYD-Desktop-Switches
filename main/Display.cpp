@@ -11,7 +11,12 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_lcd_touch.h"
+#if BOARD_PANEL_ST7796
+#include "esp_lcd_st7796.h"
+#include "esp_lcd_touch_gt911.h"
+#else
 #include "esp_lcd_touch_cst816s.h"
+#endif
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -22,7 +27,14 @@ namespace {
 constexpr char TAG[] = "display";
 constexpr uint32_t kDutyMax = 4095;
 constexpr ledc_channel_t kBlChannel = LEDC_CHANNEL_0;
-constexpr i2c_port_t kTouchI2cPort = I2C_NUM_0;
+
+// Status LED, on boards that have one. Active low, so duty is inverted, and its
+// own timer because the backlight owns timer 0.
+constexpr ledc_channel_t kLedChannels[3] = {LEDC_CHANNEL_2, LEDC_CHANNEL_3, LEDC_CHANNEL_4};
+constexpr gpio_num_t kLedPins[3] = {static_cast<gpio_num_t>(board::kLedR),
+                                    static_cast<gpio_num_t>(board::kLedG),
+                                    static_cast<gpio_num_t>(board::kLedB)};
+constexpr uint32_t kLedMax = 255;
 
 esp_lcd_panel_handle_t s_panel = nullptr;
 esp_lcd_touch_handle_t s_touch = nullptr;
@@ -57,6 +69,29 @@ void initBacklight() {
   ESP_ERROR_CHECK(ledc_channel_config(&ch));
 }
 
+void initLed() {
+#if BOARD_HAS_RGB_LED
+  ledc_timer_config_t timer = {};
+  timer.speed_mode = LEDC_LOW_SPEED_MODE;
+  timer.duty_resolution = LEDC_TIMER_8_BIT;
+  timer.timer_num = LEDC_TIMER_2;
+  timer.freq_hz = 5000;
+  timer.clk_cfg = LEDC_AUTO_CLK;
+  ESP_ERROR_CHECK(ledc_timer_config(&timer));
+
+  for (int i = 0; i < 3; i++) {
+    ledc_channel_config_t ch = {};
+    ch.gpio_num = kLedPins[i];
+    ch.speed_mode = LEDC_LOW_SPEED_MODE;
+    ch.channel = kLedChannels[i];
+    ch.timer_sel = LEDC_TIMER_2;
+    ch.duty = kLedMax;  // active low: full duty is off
+    ch.hpoint = 0;
+    ESP_ERROR_CHECK(ledc_channel_config(&ch));
+  }
+#endif
+}
+
 void initPanel() {
   spi_bus_config_t bus = {};
   bus.sclk_io_num = board::kLcdSclk;
@@ -81,26 +116,33 @@ void initPanel() {
   ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(static_cast<esp_lcd_spi_bus_handle_t>(SPI2_HOST), &io_cfg, &io));
 
   esp_lcd_panel_dev_config_t cfg = {};
-  cfg.reset_gpio_num = GPIO_NUM_NC;  // no reset line; software reset
-  cfg.rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB;
+  cfg.reset_gpio_num = board::kLcdRst;
+  cfg.rgb_ele_order = board::kRgbOrderBgr ? LCD_RGB_ELEMENT_ORDER_BGR : LCD_RGB_ELEMENT_ORDER_RGB;
   cfg.bits_per_pixel = 16;  // RGB565
+#if BOARD_PANEL_ST7796
+  ESP_ERROR_CHECK(esp_lcd_new_panel_st7796(io, &cfg, &s_panel));
+#else
   ESP_ERROR_CHECK(esp_lcd_new_panel_st7789(io, &cfg, &s_panel));
+#endif
   ESP_ERROR_CHECK(esp_lcd_panel_reset(s_panel));
   ESP_ERROR_CHECK(esp_lcd_panel_init(s_panel));
-  // This IPS panel comes up with inverted colour; the vendor BSP clears it with
-  // invert_color(true), and without it the whole picture is a negative.
+  // The Waveshare IPS panel comes up with inverted colour; the vendor BSP clears
+  // it with invert_color(true), and without it the whole picture is a negative.
+  // The ST7796 does not want it.
+#if !BOARD_PANEL_ST7796
   ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, true));
+#endif
   ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(s_panel, true));
-  // Landscape: swap the axes, then mirror X. See Board.h for why.
+  // Landscape: swap the axes, then mirror X. See the board header for why.
   ESP_ERROR_CHECK(esp_lcd_panel_swap_xy(s_panel, board::kSwapXY));
   ESP_ERROR_CHECK(esp_lcd_panel_mirror(s_panel, board::kMirrorX, board::kMirrorY));
 }
 
 void initTouch() {
   // IDF v6 drives I2C through i2c_master; the legacy port-based driver the
-  // vendor demo uses is gone. The CST816D and the QMI8658 share this bus.
+  // vendor demos use is gone.
   i2c_master_bus_config_t bus = {};
-  bus.i2c_port = kTouchI2cPort;
+  bus.i2c_port = static_cast<i2c_port_t>(board::kTouchI2cPort);
   bus.sda_io_num = board::kI2cSda;
   bus.scl_io_num = board::kI2cScl;
   bus.clk_source = I2C_CLK_SRC_DEFAULT;
@@ -109,18 +151,22 @@ void initTouch() {
 
   i2c_master_bus_handle_t busHandle = nullptr;
   if (i2c_new_master_bus(&bus, &busHandle) != ESP_OK) {
-    ESP_LOGW(TAG, "I2C0 init failed; touch disabled");
+    ESP_LOGW(TAG, "I2C%d init failed; touch disabled", board::kTouchI2cPort);
     return;
   }
 
-  // Built by hand rather than with ESP_LCD_TOUCH_IO_I2C_CST816S_CONFIG(): that
-  // macro names fields in an order the v6 struct no longer declares them in,
-  // which is an error in C++20.
+  // Built by hand rather than with the per-driver ESP_LCD_TOUCH_IO_I2C_*_CONFIG()
+  // macros: those name fields in an order the v6 struct no longer declares them
+  // in, which is an error in C++20.
   esp_lcd_panel_io_handle_t tp_io = nullptr;
   esp_lcd_panel_io_i2c_config_t tp_io_cfg = {};
+#if BOARD_PANEL_ST7796
+  tp_io_cfg.dev_addr = ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS;
+#else
   tp_io_cfg.dev_addr = ESP_LCD_TOUCH_IO_I2C_CST816S_ADDRESS;
+#endif
   tp_io_cfg.scl_speed_hz = board::kI2cHz;
-  tp_io_cfg.control_phase_bytes = 1;  // per the CST816S driver's own macro
+  tp_io_cfg.control_phase_bytes = 1;  // per the drivers' own macros
   tp_io_cfg.dc_bit_offset = 0;
   tp_io_cfg.lcd_cmd_bits = 8;
   tp_io_cfg.lcd_param_bits = 8;
@@ -132,15 +178,20 @@ void initTouch() {
   esp_lcd_touch_config_t tp_cfg = {};
   tp_cfg.x_max = board::kNativeH;  // the axis the controller reports first
   tp_cfg.y_max = board::kNativeW;
-  tp_cfg.rst_gpio_num = GPIO_NUM_NC;   // reset is wired to the board reset
+  tp_cfg.rst_gpio_num = board::kTouchRst;
   tp_cfg.int_gpio_num = board::kTouchIrq;
   tp_cfg.levels.reset = 0;
   tp_cfg.levels.interrupt = 0;
   tp_cfg.flags.swap_xy = board::kTouchSwapXY;
   tp_cfg.flags.mirror_x = board::kTouchMirrorX;
   tp_cfg.flags.mirror_y = board::kTouchMirrorY;
-  if (esp_lcd_touch_new_i2c_cst816s(tp_io, &tp_cfg, &s_touch) != ESP_OK) {
-    ESP_LOGW(TAG, "CST816D init failed; touch disabled");
+#if BOARD_PANEL_ST7796
+  const esp_err_t tpErr = esp_lcd_touch_new_i2c_gt911(tp_io, &tp_cfg, &s_touch);
+#else
+  const esp_err_t tpErr = esp_lcd_touch_new_i2c_cst816s(tp_io, &tp_cfg, &s_touch);
+#endif
+  if (tpErr != ESP_OK) {
+    ESP_LOGW(TAG, "touch controller init failed; touch disabled");
     s_touch = nullptr;
   }
 }
@@ -150,9 +201,11 @@ void initTouch() {
 void init() {
   s_colorDone = xSemaphoreCreateBinary();
   initBacklight();
+  initLed();
   initPanel();
   initTouch();
-  ESP_LOGI(TAG, "ST7789 %dx%d up, touch %s", board::kWidth, board::kHeight, s_touch ? "ok" : "missing");
+  ESP_LOGI(TAG, "%s %dx%d up, touch %s", BOARD_PANEL_ST7796 ? "ST7796" : "ST7789", board::kWidth,
+           board::kHeight, s_touch ? "ok" : "missing");
 }
 
 void setBrightness(int percent) {
@@ -167,9 +220,20 @@ void setBrightness(int percent) {
   ledc_update_duty(LEDC_LOW_SPEED_MODE, kBlChannel);
 }
 
-void setLed(uint8_t, uint8_t, uint8_t) {
+void setLed(uint8_t r, uint8_t g, uint8_t b) {
+#if BOARD_HAS_RGB_LED
+  const uint8_t value[3] = {r, g, b};
+  for (int i = 0; i < 3; i++) {
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, kLedChannels[i], kLedMax - value[i]);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, kLedChannels[i]);
+  }
+#else
   // The ESP32-S3-Touch-LCD-2 has no RGB status LED. The UI already carries
   // Wi-Fi/MQTT state in the status bar, so there is nothing to mirror here.
+  (void)r;
+  (void)g;
+  (void)b;
+#endif
 }
 
 void flush(int y0, int y1, uint16_t* fb) {

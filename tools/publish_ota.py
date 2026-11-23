@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Tell the panel to fetch a firmware URL and follow the progress.
 
-Usage: publish_ota.py <url>
+Usage: publish_ota.py <url> [device]
+`device` is the panel's sensor_name and defaults to bedroom — it picks the
+cmnd/<device>/ota and stat/<device>/OTA topics, so the office panel is
+`publish_ota.py <url> office`.
 Exits 0 once the image is accepted, 1 if it is not, 2 on a broker failure.
 """
 import sys
@@ -9,8 +12,9 @@ import time
 
 import paho.mqtt.client as mqtt
 
-TOPIC_CMND = "cmnd/bedroom/ota"
-TOPIC_STAT = "stat/bedroom/OTA"
+DEVICE = sys.argv[2] if len(sys.argv) > 2 else "bedroom"
+TOPIC_CMND = "cmnd/%s/ota" % DEVICE
+TOPIC_STAT = "stat/%s/OTA" % DEVICE
 # mqtt2.mianos.com is LAN-only; the address is the fallback when DNS is cold.
 BROKERS = ["mqtt2.mianos.com", "131.84.1.112"]
 DEADLINE_S = 240

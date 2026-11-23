@@ -1,0 +1,18 @@
+# CYD / ESP32-3248S035C (4MB flash): dual-OTA layout.
+#
+# Same shape as the 16MB table, trimmed to fit the smaller part. nvs stays at its
+# standard offset/size so Wi-Fi credentials and the stored uicfg survive a
+# partition swap; otadata takes the old phy_init slot at 0xf000 and phy_init
+# moves to 0x11000, exactly as on the office board.
+#
+# Two 1.875M slots. The image is about 1.1M with both panel drivers linked and
+# the 4MB part has nothing to spare, so if this ever stops fitting the answer is
+# to move the fonts into a shared partition, not to drop the second slot — a
+# single-slot layout loses OTA rollback (CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE)
+# and with it the recovery path for a bad image on a wall panel.
+# Name,     Type, SubType, Offset,   Size,     Flags
+nvs,        data, nvs,     0x9000,   0x6000,
+otadata,    data, ota,     0xf000,   0x2000,
+phy_init,   data, phy,     0x11000,  0x1000,
+ota_0,      app,  ota_0,   0x20000,  0x1E0000,
+ota_1,      app,  ota_1,   0x200000, 0x1E0000,
