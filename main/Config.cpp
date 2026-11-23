@@ -55,6 +55,7 @@ bool parseButton(const cJSON* item, int row, UiConfig& out, std::string& err) {
     if (cJSON_IsObject(state)) {
         b.stateTopic = str(state, "topic");
         b.statePath  = str(state, "path");
+    b.showState  = str(item, "show") == "state";
         collectOnValues(cJSON_GetObjectItem(state, "on"), b.onValues);
         if (!b.stateTopic.empty() && b.onValues.empty()) b.onValues.emplace_back("ON");
     }

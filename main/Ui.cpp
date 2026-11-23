@@ -280,6 +280,10 @@ esp_err_t onState(MqttClient*, const std::string& topic, const JsonWrapper& doc,
       changed = true;
       ESP_LOGI(TAG, "%s -> %s (from %s)", b.label.c_str(), on ? "ON" : "OFF", topic.c_str());
     }
+    if (b.showState && b.stateText != value) {
+      b.stateText = value;
+      changed = true;
+    }
   }
 
   cJSON_Delete(root);
@@ -400,7 +404,7 @@ void drawScene() {
     // A momentary button with state also lights: HEAT/COOL on the aircon row are
     // latched selections that publish on press, not toggles, and they still have
     // to show which one is active.
-    const bool lit = b.hasState() && b.isOn;
+    const bool lit = b.hasState() && b.isOn && !b.showState;
     rect(b.x, b.y, b.w, b.h, lit ? rgb565(0, 130, 60) : rgb565(28, 30, 50));
     frame(b.x, b.y, b.w, b.h, (lit || flash) ? ok : rgb565(90, 92, 120));
 
@@ -410,7 +414,13 @@ void drawScene() {
                                  : font::big;
     const int baseline = centredBaseline(face, b.y, b.h);
 
-    if (b.isToggle()) {
+    if (b.showState) {
+      // A readout: the live value is the whole point, so it takes the box.
+      const char* text = b.stateText.empty() ? "--" : b.stateText.c_str();
+      const int w = textW(font::mid, text);
+      drawTextAt(font::mid, b.x + (b.w - w) / 2, centredBaseline(font::mid, b.y, b.h),
+                 text, white);
+    } else if (b.isToggle()) {
       const char* st = b.isOn ? "ON" : "OFF";
       const int stateW = textW(font::mid, st);
       drawTextAt(face, b.x + 10, baseline, b.label.c_str(), white);

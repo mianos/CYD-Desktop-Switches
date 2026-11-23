@@ -111,6 +111,12 @@ returns nothing. The panel has no `query` on AIRCON: the dot flips optimisticall
 on press and follows `RESULT` from the dashboard, the RF remote and voice, all of
 which go through the flow.
 
+**Readout buttons.** A button with `"show": "state"` draws its live state value in
+place of its label, never lights, and is used for temperatures. It still needs a
+`publish` (the parser requires one) even though pressing does nothing useful;
+point it at a topic nobody listens to. Values are taken through `cfg::scalarText`,
+so numbers render as `%g`.
+
 Panel button labels: a toggle reserves width for its ON/OFF badge, so four
 buttons across 320 px leaves a long label about 30 px and it overflows. Two or
 three per row, and keep labels short.

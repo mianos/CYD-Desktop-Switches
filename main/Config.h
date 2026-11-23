@@ -46,6 +46,11 @@ struct Button {
     // Optional state feedback: walk `statePath` (dot separated) into the JSON
     // received on `stateTopic` and compare it against `onValues`.
     std::string stateTopic, statePath;
+
+    // A readout draws its live state text instead of its label and never lights:
+    // used for temperatures, where there is nothing to press.
+    bool showState = false;
+    std::string stateText;
     std::vector<std::string> onValues;  // normalised scalars, e.g. {"ON", "1", "true"}
 
     // Optional query, published on connect and every poll_s seconds.
