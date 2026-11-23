@@ -83,12 +83,22 @@ its buttons did nothing — verify it before blaming the panel.
 The office values, for shape only — they are a *different* motor and lamp and
 must not be copied in: `0xB6FC` desk lamp, `0x5149` blind, `cmnd/officelight/POWER`.
 
-Aircon payloads: Tasmota's IRHVAC rejects a partial command with
-`{"IRHVAC":"Wrong Vendor, Mode or FanSpeed"}`. It wants the whole state every
-time — Vendor, Mode, Power, Temp, FanSpeed and SwingH — even for "off", and it
-wants `On`/`Off` capitalised, not `ON`. `SwingH:"On"` is also silently rewritten
-to `Auto`, so the config sends `Auto` directly. The state path is
-`IRHVAC.Power` and reports `On`/`Off`, so the match list carries `On`.
+**The panel does not build aircon frames.** Its AIRCON button publishes a bare
+`ON`/`OFF` to `nodered/aircon` and the Node-RED Aircon Control flow owns the
+frame — mode, temperature, ambient comparison, beep. Only its state dot reads
+Tasmota directly (`stat/irbed/RESULT`, path `IRHVAC.Power`), so the display still
+follows the unit. Heat/Cool is chosen on the dashboard, not the panel, because it
+is a seasonal setting; the choice is retained on `stat/aircon/mode` and restored
+at deploy so a restart cannot silently flip the season.
+
+If you ever do build a frame by hand: Tasmota's IRHVAC rejects a partial command
+with `{"IRHVAC":"Wrong Vendor, Mode or FanSpeed"}`. It wants the whole state
+every time — Vendor, Mode, Power, Temp, FanSpeed and SwingH — even for "off", and
+`On`/`Off` capitalised, not `ON`. `SwingH:"On"` is silently rewritten to `Auto`.
+
+Panel button labels: a toggle reserves width for its ON/OFF badge, so four
+buttons across 320 px leaves a long label about 30 px and it overflows. Two or
+three per row, and keep labels short.
 
 Zigbee payload shape (from the office build, believed unchanged):
 
