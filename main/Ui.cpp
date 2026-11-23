@@ -397,7 +397,10 @@ void drawScene() {
   for (size_t i = 0; i < s_cfg.buttons.size(); i++) {
     const auto& b = s_cfg.buttons[i];
     const bool flash = ((int)i == s_flashIdx);
-    const bool lit = b.isToggle() && b.isOn;
+    // A momentary button with state also lights: HEAT/COOL on the aircon row are
+    // latched selections that publish on press, not toggles, and they still have
+    // to show which one is active.
+    const bool lit = b.hasState() && b.isOn;
     rect(b.x, b.y, b.w, b.h, lit ? rgb565(0, 130, 60) : rgb565(28, 30, 50));
     frame(b.x, b.y, b.w, b.h, (lit || flash) ? ok : rgb565(90, 92, 120));
 
