@@ -56,10 +56,9 @@ ported (ST7789, CST816D, backlight, camera pins), `idf.py build` completes for
    never been compared against a meter; `level` (0-100 mean grey) is the
    trustworthy half and `lux` is decoration until it is calibrated.
 
-4. **No firmware HTTP server exists on esp-builder yet** (see Deploy). A
-   `python3 -m http.server` on the Mac works and was used to verify pull OTA,
-   but it is single-threaded and managed about 25 KB/s — expect a real server
-   on esp-builder to be much quicker.
+4. **The firmware server is slow.** ~25 KB/s, single-threaded, so a deploy takes
+   a minute or two. Fine for a bedside panel, painful for anything large.
+
 5. **The device IDs are placeholders.** See the table below.
 
 ## Devices the user named
