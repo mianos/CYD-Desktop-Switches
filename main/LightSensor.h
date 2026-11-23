@@ -48,7 +48,7 @@ void setCallback(std::function<void(const Reading&)> cb);
 
 // Samples every `seconds` and publishes the reading through the callback.
 // Never returns.
-void run(uint32_t seconds);
+void run(const int* pollSeconds);
 
 // 0-100 target backlight for the current reading, e.g. 12 in the dark and 100
 // in daylight. Compares against `floor`/`ceiling`, the range the user asked for.

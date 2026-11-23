@@ -17,6 +17,7 @@
 #include "LightSensor.h"
 #include "MqttClient.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -88,6 +89,7 @@ uint16_t* s_fb = nullptr;  // band buffer
 int s_bandY0 = 0, s_bandY1 = 0;
 
 MqttClient* s_mqtt = nullptr;
+std::string s_tapTopic;  // latency instrumentation, see handleTap()
 std::atomic<bool>* s_wifiUp = nullptr;
 std::atomic<bool>* s_mqttUp = nullptr;
 
@@ -289,7 +291,23 @@ void handleTap(int x, int y) {
 
     const bool toggle = b.isToggle();
     const std::string payload = toggle ? (b.isOn ? b.off : b.on) : b.press;
+    // Timestamped on both sides of the publish, so the delay between the finger
+    // and the outgoing packet can be told apart from the radio's own delay.
+    const auto nowMs = [] { return esp_timer_get_time() / 1000; };
+    if (s_mqtt && !s_tapTopic.empty()) {
+      JsonWrapper mark;
+      mark.AddItem("ev", std::string("tap"));
+      mark.AddItem("t", (int)(nowMs() & 0x7fffffff));
+      mark.AddItem("label", b.label);
+      s_mqtt->publish(s_tapTopic, mark.ToString());
+    }
     if (s_mqtt) s_mqtt->publish(b.topic, payload);
+    if (s_mqtt && !s_tapTopic.empty()) {
+      JsonWrapper mark;
+      mark.AddItem("ev", std::string("sent"));
+      mark.AddItem("t", (int)(nowMs() & 0x7fffffff));
+      s_mqtt->publish(s_tapTopic, mark.ToString());
+    }
     ESP_LOGI(TAG, "tap '%s' -> %s %s", b.label.c_str(), b.topic.c_str(), payload.c_str());
 
     if (toggle) {
@@ -549,7 +567,8 @@ void registerStateHandlers() {
 }  // namespace
 
 void init(const cfg::UiConfig& config, MqttClient* mqtt,
-          std::atomic<bool>* wifiUp, std::atomic<bool>* mqttUp) {
+          std::atomic<bool>* wifiUp, std::atomic<bool>* mqttUp, std::string tapTopic) {
+  s_tapTopic = std::move(tapTopic);
   s_cfg = config;
   s_mqtt = mqtt;
   s_wifiUp = wifiUp;

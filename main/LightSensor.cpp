@@ -19,9 +19,14 @@ Reading s_last;
 std::function<void(const Reading&)> s_cb;
 portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 
-// Exponential smoothing: a lamp switching on or a cloud passing should move the
-// backlight, not flicker it.
+// Exponential smoothing: sensor noise and a passing cloud should move the
+// backlight gradually, not flicker it. But a lamp being switched is a step, and
+// at this weight the step would take four samples to arrive — so a jump past
+// kJumpLight counts as a step and is followed almost immediately. The deadband
+// in main.cpp keeps the small stuff from repainting at all.
 constexpr float kSmooth = 0.3f;
+constexpr float kSmoothJump = 0.85f;
+constexpr float kJumpLight = 25.0f;  // mean counts, roughly a lamp
 
 // Preview state. The grid is a downsampled copy of the whole frame — for aiming,
 // not metering, so it is the full frame and not the centre crop.
@@ -32,10 +37,10 @@ TickType_t s_previewUntil = 0;
 
 // Fixed exposure and gain (AEC value and AGC gain registers). OV2640 ranges are
 // roughly 0-1200 and 0-30. 400 saturated the top of the scale in ordinary room
-// light; 200 puts that in the middle, which is where a meter wants to be. The
+// light; 400 sits an ordinary room mid-scale, which is where a meter wants to be. The
 // frame rate is not settable through this driver API, so the dark end is bounded
 // by the exposure ceiling rather than by frame length.
-constexpr int kExposure = 200;
+constexpr int kExposure = 400;
 constexpr int kGain = 2;
 
 // mean grey -> lux, interpolated. Measured at the exposure/gain above, which is
@@ -71,6 +76,19 @@ int luxFor(float mean) {
     return kLuxTable[n - 1].lux;
 }
 
+// One grab, mean of the whole frame, for the boot-time exposure sweep.
+int probeMean() {
+    camera_fb_t* fb = esp_camera_fb_get();
+    if (!fb) return -1;
+    uint32_t sum = 0, n = 0;
+    for (size_t i = 0; i < fb->len; i += 8) {
+        sum += fb->buf[i];
+        n++;
+    }
+    esp_camera_fb_return(fb);
+    return n ? static_cast<int>(sum / n) : -1;
+}
+
 }  // namespace
 
 bool previewActive();
@@ -103,10 +121,11 @@ bool init() {
     cfg.ledc_channel = LEDC_CHANNEL_1;
 
     cfg.pixel_format = PIXFORMAT_GRAYSCALE;  // luma only; no decode needed
-    // 96x96: the smallest the sensor does, 9 KB instead of QQVGA's 19. A mean
-    // over the centre does not need more, and the preview is upscaled anyway —
-    // the mosaic is for aiming, not for looking at.
-    cfg.frame_size = FRAMESIZE_96X96;
+    // QQVGA rather than the 96x96 minimum. 96x96 halved the bytes but also
+    // halved the response: at the same exposure the mean went flat and the
+    // reading stopped tracking the room, so the cheaper frame is the worse
+    // meter. 19 KB is not a problem.
+    cfg.frame_size = FRAMESIZE_QQVGA;
     cfg.jpeg_quality = 12;
     cfg.fb_count = 1;
     cfg.fb_location = CAMERA_FB_IN_PSRAM;
@@ -130,6 +149,14 @@ bool init() {
         // These two are the calibration anchor: every figure in kLuxTable and
         // every brightness threshold is only valid at this pair. Change one and
         // the table has to be measured again.
+        // Order matters: set_framesize() re-enables the auto loops on this
+        // sensor, so anything that must stay fixed is applied *after* it. Doing
+        // it the other way round left AEC running, which holds the mean at
+        // roughly half scale and makes the reading look stuck at 50% whatever
+        // the room does.
+        s->set_pixformat(s, PIXFORMAT_GRAYSCALE);
+        s->set_framesize(s, FRAMESIZE_QQVGA);
+
         s->set_exposure_ctrl(s, 0);
         s->set_gain_ctrl(s, 0);
         s->set_whitebal(s, 0);
@@ -138,6 +165,17 @@ bool init() {
         s->set_agc_gain(s, kGain);
     } else {
         ESP_LOGW(TAG, "no sensor handle; exposure stays automatic");
+    }
+    if (s) {
+        // Diagnostic: how the sensor actually responds at this frame size. The
+        // mean should climb roughly linearly until the highlight clips; if it
+        // sits flat, the exposure is not being applied at all.
+        for (int e = 100; e <= 1200; e *= 2) {
+            s->set_aec_value(s, e);
+            vTaskDelay(pdMS_TO_TICKS(100));
+            ESP_LOGW(TAG, "probe exposure %d -> mean %d", e, probeMean());
+        }
+        s->set_aec_value(s, kExposure);
     }
     ESP_LOGI(TAG, "camera up as a light meter");
     return true;
@@ -192,11 +230,20 @@ bool sample() {
 
     esp_camera_fb_return(fb);
 
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        ESP_LOGW(TAG, "frame format=%d len=%u %ux%u", (int)fb->format, (unsigned)fb->len,
+                 (unsigned)fb->width, (unsigned)fb->height);
+    }
+
     const float raw = static_cast<float>(sum) / static_cast<float>(n);
 
     Reading r;
     r.valid = true;
-    r.mean = s_last.valid ? s_last.mean + kSmooth * (raw - s_last.mean) : raw;
+    const bool jumped = s_last.valid && std::fabs(raw - s_last.mean) > kJumpLight;
+    const float weight = jumped ? kSmoothJump : kSmooth;
+    r.mean = s_last.valid ? s_last.mean + weight * (raw - s_last.mean) : raw;
     r.level = static_cast<int>(r.mean * 100.0f / 255.0f + 0.5f);
     // Rough only: the sensor's gamma is unknown, so lux is a squared guess.
     r.lux = luxFor(r.mean);
@@ -240,20 +287,23 @@ int brightnessFor(int floor, int ceiling) {
     portENTER_CRITICAL(&s_lock);
     const int level = s_last.valid ? s_last.level : 100;
     portEXIT_CRITICAL(&s_lock);
-    // Below 8 % the glass is unreadable even at night, so the floor is enforced
-    // here rather than left to the caller.
+    // A hard minimum, in case a floor is configured at zero: below about 2 % the
+    // backlight is effectively off and the glass reads as dead.
     int out = floor + (ceiling - floor) * level / 100;
-    if (out < 8) out = 8;
+    if (out < 2) out = 2;
     return out;
 }
 
-void run(uint32_t seconds) {
-    if (seconds == 0) seconds = 30;
+void run(const int* pollSeconds) {
     // First frame is often dark while the sensor settles; take one and drop it.
     sample();
     while (true) {
+        // Read the setting each time rather than copying it once at task start,
+        // so cmnd/<name>/settings light_poll_s takes effect without a reboot.
+        int configured = pollSeconds ? *pollSeconds : 0;
+        if (configured == 0) configured = 30;
         // Aiming wants a live-ish picture; metering does not.
-        const uint32_t wait = previewActive() ? 1 : seconds;
+        const int wait = previewActive() ? 1 : configured;
         vTaskDelay(pdMS_TO_TICKS(wait * 1000));
         sample();
     }

@@ -1,5 +1,7 @@
 #include "Display.h"
 
+#include <cmath>
+
 #include "Board.h"
 #include "driver/i2c_master.h"
 #include "driver/ledc.h"
@@ -18,6 +20,7 @@ namespace display {
 namespace {
 
 constexpr char TAG[] = "display";
+constexpr uint32_t kDutyMax = 4095;
 constexpr ledc_channel_t kBlChannel = LEDC_CHANNEL_0;
 constexpr i2c_port_t kTouchI2cPort = I2C_NUM_0;
 
@@ -35,7 +38,10 @@ bool onColorDone(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t*, void
 void initBacklight() {
   ledc_timer_config_t timer = {};
   timer.speed_mode = LEDC_LOW_SPEED_MODE;
-  timer.duty_resolution = LEDC_TIMER_10_BIT;
+  // 12-bit rather than 10: at a bedside floor of one or two percent, 1023 steps
+  // put only a handful of duties under it and the dimmest settings come out in
+  // visible jumps. 12-bit still leaves 10 kHz comfortably inside the divider.
+  timer.duty_resolution = LEDC_TIMER_12_BIT;
   timer.timer_num = LEDC_TIMER_0;
   timer.freq_hz = 10000;
   timer.clk_cfg = LEDC_AUTO_CLK;
@@ -46,7 +52,7 @@ void initBacklight() {
   ch.speed_mode = LEDC_LOW_SPEED_MODE;
   ch.channel = kBlChannel;
   ch.timer_sel = LEDC_TIMER_0;
-  ch.duty = 1023;  // full on
+  ch.duty = kDutyMax;  // full on
   ch.hpoint = 0;
   ESP_ERROR_CHECK(ledc_channel_config(&ch));
 }
@@ -152,7 +158,12 @@ void init() {
 void setBrightness(int percent) {
   if (percent < 0) percent = 0;
   if (percent > 100) percent = 100;
-  ledc_set_duty(LEDC_LOW_SPEED_MODE, kBlChannel, 1023 * percent / 100);
+  // Gamma 2.2 on the duty. Backlight output is roughly linear in duty while the
+  // eye is not, so a linear percentage makes everything under about 30 % look
+  // the same. The curve spends the resolution where it is needed.
+  const float scaled = std::pow(percent / 100.0f, 2.2f);
+  ledc_set_duty(LEDC_LOW_SPEED_MODE, kBlChannel,
+                static_cast<uint32_t>(scaled * kDutyMax + 0.5f));
   ledc_update_duty(LEDC_LOW_SPEED_MODE, kBlChannel);
 }
 

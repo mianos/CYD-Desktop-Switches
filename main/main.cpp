@@ -519,6 +519,10 @@ extern "C" void app_main(void) {
   static WiFiManager wifi(nvs, onIpEvent, nullptr);
   std::string host = settings.sensorName;
   wifi.configSetHostName(host);
+  // The panel is mains-powered, so it does not need modem sleep. Sleeping until
+  // the next beacon adds a variable delay to every uplink — exactly the wrong
+  // trade for something whose job is to react to a finger.
+  esp_wifi_set_ps(WIFI_PS_NONE);
 
   // MQTT. An NVS copy that lost its broker (an empty-string save, a wiped
   // partition) would leave the panel looking healthy but permanently silent, so
@@ -572,7 +576,7 @@ extern "C" void app_main(void) {
            static_cast<unsigned>(esp_get_free_heap_size()));
   xTaskCreate(otaVerifyTask, "ota_verify", 4096, nullptr, 4, nullptr);
 
-  ui::init(uiCfg, &mqtt, &s_wifiUp, &s_mqttUp);
+  ui::init(uiCfg, &mqtt, &s_wifiUp, &s_mqttUp, "stat/" + settings.sensorName + "/TAP");
 
   // Ambient light from the camera: publishes for the automation and drives the
   // backlight. Best-effort — a missing camera leaves the panel at brightCeil and
@@ -596,7 +600,7 @@ extern "C" void app_main(void) {
     g_mqtt->publish("tele/" + g_settings->sensorName + "/light", doc.ToString());
   });
   if (lightsensor::init())
-    xTaskCreate([](void* arg) { lightsensor::run(*static_cast<int*>(arg)); }, "light",
+    xTaskCreate([](void* arg) { lightsensor::run(static_cast<const int*>(arg)); }, "light",
                 4096, &settings.lightPollS, 2, nullptr);
 
   ESP_LOGI(TAG, "bedroom panel started");
