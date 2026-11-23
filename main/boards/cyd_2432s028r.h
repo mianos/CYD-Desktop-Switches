@@ -48,7 +48,7 @@ constexpr gpio_num_t kTouchIrq  = GPIO_NUM_36;  // PENIRQ, externally pulled up
 
 constexpr int kLcdSpiHz   = 40 * 1000 * 1000;
 constexpr int kTouchSpiHz = 2 * 1000 * 1000;  // XPT2046 tops out around 2.5 MHz
-constexpr int kTouchPressureMin = 200;        // below this the pen is up
+constexpr int kTouchPressureMin = 400;  // untouched reads 2..192, presses 1483+
 
 // --- Light-dependent resistor ---------------------------------------------------
 // ADC1 channel 6 (GPIO 34, input only), top of a divider fed from 3V3.
@@ -83,14 +83,20 @@ constexpr bool kTouchSwapXY  = false;
 constexpr bool kTouchMirrorX = false;
 constexpr bool kTouchMirrorY = false;
 
-// The XPT2046 reports in the glass's native axes, which here already line up with
-// the framebuffer: raw X runs left to right, raw Y top to bottom. Ranges are the
-// measured edge readings from the office project's calibration.
-constexpr bool kTouchTransposed = false;
-constexpr int kTouchRawXMin = 560;
-constexpr int kTouchRawXMax = 3530;
-constexpr int kTouchRawYMin = 320;
-constexpr int kTouchRawYMax = 3665;
+// The ADC keeps the glass's *native portrait* axes under the landscape
+// framebuffer: raw X walks the 240-count column axis and raw Y the 320-count row
+// axis, so with MV set the framebuffer's X is driven by raw Y and its Y by raw X.
+// That is transposed, and MX/MY (both set, see kUpsideDown) reverse both, which
+// is why the pairs below are the measured edges handed over high-first.
+//
+// Ranges are 12-bit counts from held corner presses on this glass (office
+// project): x 560..3530 at native columns 0..239, y 320..3665 at native rows
+// 0..319.
+constexpr bool kTouchTransposed = true;
+constexpr int kTouchRawXMin = 3665;
+constexpr int kTouchRawXMax = 320;
+constexpr int kTouchRawYMin = 3530;
+constexpr int kTouchRawYMax = 560;
 
 constexpr int kNativeW = 240;  // the glass, as the panel addresses it
 constexpr int kNativeH = 320;
