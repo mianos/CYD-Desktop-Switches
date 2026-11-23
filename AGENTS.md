@@ -96,6 +96,13 @@ with `{"IRHVAC":"Wrong Vendor, Mode or FanSpeed"}`. It wants the whole state
 every time — Vendor, Mode, Power, Temp, FanSpeed and SwingH — even for "off", and
 `On`/`Off` capitalised, not `ON`. `SwingH:"On"` is silently rewritten to `Auto`.
 
+**Do not poll aircon state with an empty `cmnd/irbed/IRHVAC`.** On this build an
+empty payload is rejected with `{"IRHVAC":"Wrong Vendor, Mode or FanSpeed"}`
+rather than reporting, so a per-minute query fills the console with errors and
+returns nothing. The panel has no `query` on AIRCON: the dot flips optimistically
+on press and follows `RESULT` from the dashboard, the RF remote and voice, all of
+which go through the flow.
+
 Panel button labels: a toggle reserves width for its ON/OFF badge, so four
 buttons across 320 px leaves a long label about 30 px and it overflows. Two or
 three per row, and keep labels short.
