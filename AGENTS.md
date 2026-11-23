@@ -83,6 +83,13 @@ its buttons did nothing — verify it before blaming the panel.
 The office values, for shape only — they are a *different* motor and lamp and
 must not be copied in: `0xB6FC` desk lamp, `0x5149` blind, `cmnd/officelight/POWER`.
 
+Aircon payloads: Tasmota's IRHVAC rejects a partial command with
+`{"IRHVAC":"Wrong Vendor, Mode or FanSpeed"}`. It wants the whole state every
+time — Vendor, Mode, Power, Temp, FanSpeed and SwingH — even for "off", and it
+wants `On`/`Off` capitalised, not `ON`. `SwingH:"On"` is also silently rewritten
+to `Auto`, so the config sends `Auto` directly. The state path is
+`IRHVAC.Power` and reports `On`/`Off`, so the match list carries `On`.
+
 Zigbee payload shape (from the office build, believed unchanged):
 
 ```json
