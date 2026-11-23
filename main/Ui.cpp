@@ -79,6 +79,11 @@ void touchToScreen(uint16_t rawX, uint16_t rawY, int* sx, int* sy) {
 constexpr int kBandH = 24;
 constexpr int kBandPixels = board::kWidth * kBandH;
 
+// Below this width a toggle drops its ON/OFF word: at three across a 320-px
+// panel a box is about 70 px, and the badge plus a label will not both fit, so
+// the label used to run under the badge. The green fill still carries the state.
+constexpr int kCompactW = 104;
+
 constexpr int kGap = 8;
 constexpr int kStatusH = 38;
 
@@ -420,13 +425,14 @@ void drawScene() {
       const int w = textW(font::mid, text);
       drawTextAt(font::mid, b.x + (b.w - w) / 2, centredBaseline(font::mid, b.y, b.h),
                  text, white);
-    } else if (b.isToggle()) {
+    } else if (b.isToggle() && b.w >= kCompactW) {
       const char* st = b.isOn ? "ON" : "OFF";
       const int stateW = textW(font::mid, st);
       drawTextAt(face, b.x + 10, baseline, b.label.c_str(), white);
       drawTextAt(font::mid, b.x + b.w - 10 - stateW, baseline, st,
                  b.isOn ? ok : rgb565(170, 170, 180));
     } else {
+      // Includes compact toggles, which have no room for a badge.
       drawTextAt(face, b.x + (b.w - textW(face, b.label.c_str())) / 2, baseline,
                  b.label.c_str(), white);
     }
@@ -553,7 +559,9 @@ void layout() {
       int avail = w;
       for (size_t idx : inRow) {
         const auto& b = s_cfg.buttons[idx];
-        const int room = b.isToggle() ? b.w - 20 - textW(font::mid, "OFF") : b.w - 12;
+        const bool compact = b.w < kCompactW;
+        const int room = (b.isToggle() && !compact) ? b.w - 20 - textW(font::mid, "OFF")
+                                                    : b.w - 12;
         if (room < avail) avail = room;
       }
       const font::Face* face = &font::big;
