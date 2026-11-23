@@ -8,8 +8,11 @@
 set -e
 set -o pipefail
 
+# Builds belong on esp-builder. The Mac still works (it has an IDF checkout) but
+# it is a different version and its fans make it unpopular; see AGENTS.md.
 case "$(uname -s)" in
-    Darwin) IDF_PATH=${IDF_PATH:-$HOME/.espressif/v6.0.1/esp-idf} ;;
+    Darwin) IDF_PATH=${IDF_PATH:-$HOME/.espressif/v6.0.1/esp-idf}
+            echo "note: building on the Mac; esp-builder is the build host" >&2 ;;
     *)      IDF_PATH=${IDF_PATH:-$HOME/esp-idf} ;;
 esac
 export IDF_PATH

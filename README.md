@@ -82,43 +82,23 @@ The broker is not compiled in — it comes from `main/local_settings.h`
 
 ## Build, flash, deploy
 
-**Builds happen on esp-builder** (`esp-builder.mianos.com`), which has ESP-IDF
-v6.0.3. The Mac still works for a quick compile — `build.sh` picks the checkout
-and serial port per platform — but its IDF is v6.0.1, so the two produce
-different binaries from different `sdkconfig`s. Deploy from esp-builder.
+Builds run on **esp-builder**, not the Mac — one command, from anywhere:
 
 ```bash
-# on esp-builder
-cd ~/walocal/bedroompanel && git pull && ./build.sh
-cp build/bedroom_panel.bin ~/firmware/bedroom_panel-$(date +%Y%m%d-%H%M%S).bin
+ssh esp-builder 'cd ~/walocal/bedroompanel && ./deploy.sh'
 ```
 
-That directory is served by `~/firmware/serve.sh` (python http.server on 8000,
-restarted from cron at boot), so the image is reachable at
-`http://esp-builder.mianos.com:8000/<file>`; on the LAN the address is
-`131.84.1.42`.
+That builds, publishes the image to `~/firmware` and tells the panel to pull it
+(`cmnd/bedroom/ota`), following progress on `stat/bedroom/OTA`. Initial USB
+flashing needs the panel on the desk with the Type-C cable; `./build.sh monitor`
+still works there if a serial port is present.
 
-Then tell the panel to fetch it:
+Pushing is also available as an escape hatch: `./build.sh ota bedroom.mianos.com`.
 
-```bash
-mosquitto_pub -h mqtt2.mianos.com -t cmnd/bedroom/ota \
-  -m '{"url":"http://131.84.1.42:8000/bedroom_panel-<stamp>.bin"}'
-```
-
-Progress arrives on `stat/bedroom/OTA`, then the panel reboots into the new slot
-and the rollback check applies. Two caveats: the static server is
-single-threaded and managed ~25 KB/s in testing, so a deploy takes a minute or
-two; and the panel must be on the LAN — `mqtt2.mianos.com` and the firmware
-server are both local-only.
-
-Pushing instead of pulling also still works, from either host:
-
-```bash
-./build.sh ota bedroom.mianos.com     # POST /firmware
-```
-
-Initial USB flashing needs the panel on the desk, `./build.sh monitor`, and the
-Type-C cable.
+Notes: the image server is plain HTTP on the LAN, which needs
+`CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP` (already in `sdkconfig.defaults`). It is
+single-threaded at roughly 25 KB/s, so a deploy takes a minute or two. The
+broker and the server are both LAN-only.
 
 ## Health
 

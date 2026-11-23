@@ -22,6 +22,15 @@ The user is Robert. Another household member, TJ, has a lamp on the panel. The
 room's gear is ordinary MQTT/Zigbee/Tasmota kit hung off a `zigbridge` (Zigbee2MQTT
 over Tasmota) and Node-RED.
 
+## The Mac is not a build host
+
+Robert does not want this project built on the MacBook — the fans spin up and it
+is annoying. **Everything happens on esp-builder over ssh.** The Mac is only for
+reading the panel's serial log (`/dev/cu.usbmodem14401`) and checking `/healthz`.
+
+The checkout lives at `~/walocal/bedroompanel` on esp-builder, with the bare repo
+at `~/walocal/bedroompanel.git`. There is deliberately no Mac checkout.
+
 ## Status — read carefully
 
 **Done and verified:** project copied to `~/walocal/bedroompanel`, hardware layer
@@ -150,35 +159,39 @@ Waveshare's own ESP-IDF demo, not from guesswork. Specific traps:
 
 ## Deploy
 
-**The build host is esp-builder** (`esp-builder.mianos.com`, user `esp`), moved
-there at Robert's request. It has ESP-IDF v6.0.3 and a firmware directory at
-`~/firmware`, served by `serve.sh` on port 8000 via a `@reboot` cron entry.
-The project is checked out at `~/walocal/bedroompanel` from a bare repo at
-`~/walocal/bedroompanel.git`; `git push builder main` from the Mac updates it,
-then `git pull` there.
+One command, on the builder:
 
 ```bash
-git push builder main                                    # from the Mac
-ssh esp-builder 'cd ~/walocal/bedroompanel && git pull && ./build.sh' \
-  && ssh esp-builder 'cd ~/walocal/bedroompanel && cp build/bedroom_panel.bin \
-     ~/firmware/bedroom_panel-$(date +%Y%m%d-%H%M%S).bin'
-# then publish cmnd/bedroom/ota with the URL, see README.md
+ssh esp-builder
+cd ~/walocal/bedroompanel && ./deploy.sh
 ```
 
-Verified working from esp-builder: build (no warnings) and a full pull OTA into
-`ota_0`, back on the broker.
+`deploy.sh` builds, copies the image into `~/firmware`, and publishes
+`cmnd/bedroom/ota` with the LAN URL via `tools/publish_ota.py`, which follows
+`stat/bedroom/OTA` and exits non-zero if the image is not accepted. Images are
+served by `~/firmware/serve.sh` on port 8000, restarted from cron at boot.
+
+The push path also works from the builder and is the escape hatch when pull
+cannot be used (see the HTTP flag below):
+
+```bash
+./build.sh ota bedroom.mianos.com
+```
 
 Host facts worth not rediscovering:
 
-- **The Mac and esp-builder run different IDF** (v6.0.1 vs v6.0.3-dev), so a
-  binary built on the Mac is not the same as one built there. `sdkconfig` is
-  git-ignored and regenerated per host; do not commit it.
-- **The firmware server is single-threaded** and did ~25 KB/s. A deploy takes a
-  minute or two. Fine for a bedside panel, not a CDN.
-- Both the broker and the firmware server are LAN-only. A deploy from outside
-  needs whatever path the LAN uses for those names.
-- `git push builder` needs the bare repo; `./build.sh ota <host>` (push) still
-  works from either machine if the panel is reachable.
+- **The Mac has IDF v6.0.1, the builder v6.0.3**, so a Mac build is a different
+  binary. `sdkconfig` is git-ignored and regenerated per host.
+- **Plain-HTTP OTA needs `CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=y`** — in
+  `sdkconfig.defaults` for exactly that reason. v6.0.3 defaults it *off* (v6.0.1
+  defaulted it on, which masked this on the Mac). If a panel is running an image
+  built without it, pull fails with `Plain HTTP needs CONFIG_...` and the fix is
+  one USB flash or a `POST /firmware` push — the push path does not use
+  `esp_https_ota`, so it still works.
+- The server is single-threaded, about 25 KB/s. A deploy takes a minute or two.
+- Both the broker and the firmware server are LAN-only.
+- `git push builder main` from a clone updates the bare repo; nothing pushes to
+  GitHub.
 
 ## Verify before saying something works
 
