@@ -96,6 +96,10 @@ with `{"IRHVAC":"Wrong Vendor, Mode or FanSpeed"}`. It wants the whole state
 every time — Vendor, Mode, Power, Temp, FanSpeed and SwingH — even for "off", and
 `On`/`Off` capitalised, not `ON`. `SwingH:"On"` is silently rewritten to `Auto`.
 
+**Dashboard groups must be `width: "12"`.** The page is a 12-unit grid and groups
+wider or narrower than it do not stack: they land beside each other and the page
+reads as scattered. Full width puts each group on its own row, in `order`.
+
 **The dashboard node type is `ui_ui_control`, not `ui_control`.** This instance runs
 node-red-dashboard 3.6.6, which registers `ui_ui_control`. A node with the wrong
 type is silently kept in the flow file but aborts the deploy of the *whole* tab:
