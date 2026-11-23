@@ -40,3 +40,8 @@ CONFIG_COMPILER_CXX_RTTI=y
 # longer one would fail DHCP and eventually have its Wi-Fi credentials wiped by
 # wifiWatchdogTask.
 CONFIG_LWIP_DHCP_OPTIONS_LEN=128
+
+# The firmware server is plain http on the LAN: no TLS, no certs to rotate.
+# v6.0.3 defaults this off, so it has to be asked for explicitly — v6.0.1 had it
+# on, which is why deploys worked from the Mac and failed here.
+CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=y
