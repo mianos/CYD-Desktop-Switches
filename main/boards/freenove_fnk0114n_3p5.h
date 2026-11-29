@@ -44,6 +44,10 @@ constexpr gpio_num_t kTouchMosi = kLcdMosi;
 constexpr gpio_num_t kTouchMiso = kLcdMiso;
 constexpr gpio_num_t kTouchIrq  = GPIO_NUM_NC;  // not wired; presence comes from pressure
 
+// BOOT strap button: the one control that is not on the glass. Used to
+// enter touch calibration at runtime.
+constexpr gpio_num_t kBootButton = GPIO_NUM_0;
+
 constexpr int kLcdSpiHz   = 40 * 1000 * 1000;  // vendor runs 80; 40 until proven
 constexpr int kTouchSpiHz = 2 * 1000 * 1000;   // XPT2046 tops out around 2.5 MHz
 constexpr int kTouchPressureMin = 400;         // untouched reads low, presses read high
@@ -55,10 +59,10 @@ constexpr gpio_num_t kLedG = GPIO_NUM_16;
 constexpr gpio_num_t kLedB = GPIO_NUM_17;
 
 // --- Geometry and orientation --------------------------------------------------
-// Portrait glass, landscape framebuffer. Exact rotation is unverified on this
-// unit; swap + mirror X is the same starting point as the other panels.
+// Portrait glass, landscape framebuffer. Unlike the other panels this one needs
+// no X mirror: with it set the text renders backwards.
 constexpr bool kSwapXY  = true;
-constexpr bool kMirrorX = true;
+constexpr bool kMirrorX = false;
 constexpr bool kMirrorY = false;
 constexpr bool kRgbOrderBgr = false;
 

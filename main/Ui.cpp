@@ -16,7 +16,9 @@
 #include "JsonWrapper.h"
 #include "LightSensor.h"
 #include "MqttClient.h"
+#include "driver/gpio.h"
 #include "esp_heap_caps.h"
+#include "nvs.h"
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -58,6 +60,54 @@ int mapAxis(int v, int inMin, int inMax, int outMax) {
   return out;
 }
 
+// --- Touch calibration --------------------------------------------------------
+//
+// The board header carries ranges measured on a *different* unit of the same
+// panel type, which is close but rarely exact. Rather than reflashing to correct
+// them, the panel fits an affine map from raw controller units to screen pixels
+// from four corner presses (BOOT enters it) and keeps the result in NVS. An
+// affine map also absorbs transposition, mirroring and axis reversal, so none of
+// that has to be guessed right in the header.
+struct Affine {
+  float a, b, c, d, e, f;
+  bool valid = false;
+};
+
+constexpr char kCalNamespace[] = "panel";
+constexpr char kCalKey[] = "touchcal";
+constexpr uint32_t kCalMagic = 0x43414C31;  // 'CAL1'
+
+struct CalBlob {
+  uint32_t magic;
+  float a, b, c, d, e, f;
+};
+
+Affine s_cal;
+
+void loadCal() {
+  nvs_handle_t h;
+  if (nvs_open(kCalNamespace, NVS_READONLY, &h) != ESP_OK) return;
+  CalBlob b = {};
+  size_t len = sizeof b;
+  if (nvs_get_blob(h, kCalKey, &b, &len) == ESP_OK && len == sizeof b && b.magic == kCalMagic) {
+    Affine c{b.a, b.b, b.c, b.d, b.e, b.f, true};
+    if (std::fabs(c.a * c.e - c.b * c.d) > 1e-6f) {
+      s_cal = c;
+      ESP_LOGI(TAG, "touch calibration from NVS");
+    }
+  }
+  nvs_close(h);
+}
+
+bool saveCal(const Affine& c) {
+  nvs_handle_t h;
+  if (nvs_open(kCalNamespace, NVS_READWRITE, &h) != ESP_OK) return false;
+  const CalBlob b{kCalMagic, c.a, c.b, c.c, c.d, c.e, c.f};
+  const bool ok = nvs_set_blob(h, kCalKey, &b, sizeof b) == ESP_OK && nvs_commit(h) == ESP_OK;
+  nvs_close(h);
+  return ok;
+}
+
 // Convert a raw touch sample into landscape screen pixels.
 //
 // A controller may report transposed against the glass; the board header says
@@ -66,6 +116,18 @@ int mapAxis(int v, int inMin, int inMax, int outMax) {
 // high-first. The panel's own MADCTL rotation is already accounted for by this
 // pairing; if board::kMirrorX/kMirrorY change, these two lines change with them.
 void touchToScreen(uint16_t rawX, uint16_t rawY, int* sx, int* sy) {
+  if (s_cal.valid) {
+    const float rx = rawX, ry = rawY;
+    int x = (int)lroundf(s_cal.a * rx + s_cal.b * ry + s_cal.c);
+    int y = (int)lroundf(s_cal.d * rx + s_cal.e * ry + s_cal.f);
+    if (x < 0) x = 0;
+    if (x > board::kWidth - 1) x = board::kWidth - 1;
+    if (y < 0) y = 0;
+    if (y > board::kHeight - 1) y = board::kHeight - 1;
+    *sx = x;
+    *sy = y;
+    return;
+  }
   const uint16_t x = board::kTouchTransposed ? rawY : rawX;
   const uint16_t y = board::kTouchTransposed ? rawX : rawY;
   *sx = mapAxis(x, kRawXMin, kRawXMax, board::kWidth - 1);
@@ -482,6 +544,138 @@ void drawScene() {
 }
 
 // Pushes the whole scene to the panel one horizontal band at a time.
+// Least squares fit of raw -> screen over the four corners. Two 3-unknown systems
+// sharing one normal-equation matrix, solved by Gaussian elimination with partial
+// pivoting; a degenerate layout (three presses in a line) fails the pivot test and
+// is rejected rather than stored.
+bool solve3(double m[3][3], double v[3], double out[3]) {
+  double a[3][4];
+  for (int i = 0; i < 3; i++) {
+    for (int j = 0; j < 3; j++) a[i][j] = m[i][j];
+    a[i][3] = v[i];
+  }
+  for (int c = 0; c < 3; c++) {
+    int piv = c;
+    for (int r = c + 1; r < 3; r++)
+      if (std::fabs(a[r][c]) > std::fabs(a[piv][c])) piv = r;
+    if (std::fabs(a[piv][c]) < 1e-9) return false;
+    if (piv != c)
+      for (int k = 0; k < 4; k++) std::swap(a[c][k], a[piv][k]);
+    for (int r = 0; r < 3; r++) {
+      if (r == c) continue;
+      const double f = a[r][c] / a[c][c];
+      for (int k = c; k < 4; k++) a[r][k] -= f * a[c][k];
+    }
+  }
+  for (int i = 0; i < 3; i++) out[i] = a[i][3] / a[i][i];
+  return true;
+}
+
+bool fitAffine(const int raw[4][2], const int scr[4][2], Affine* out) {
+  double S[3][3] = {}, bx[3] = {}, by[3] = {};
+  for (int i = 0; i < 4; i++) {
+    const double r[3] = {static_cast<double>(raw[i][0]), static_cast<double>(raw[i][1]), 1.0};
+    for (int a = 0; a < 3; a++) {
+      for (int b = 0; b < 3; b++) S[a][b] += r[a] * r[b];
+      bx[a] += r[a] * scr[i][0];
+      by[a] += r[a] * scr[i][1];
+    }
+  }
+  double ax[3], ay[3];
+  if (!solve3(S, bx, ax) || !solve3(S, by, ay)) return false;
+  Affine c{};
+  c.a = ax[0]; c.b = ax[1]; c.c = ax[2];
+  c.d = ay[0]; c.e = ay[1]; c.f = ay[2];
+  if (std::fabs(c.a * c.e - c.b * c.d) < 1e-6f) return false;  // collapsed
+  c.valid = true;
+  *out = c;
+  return true;
+}
+
+// --- Calibration page ---------------------------------------------------------
+enum CalState { kCalOff, kCalActive, kCalDone, kCalFailed };
+CalState s_calState = kCalOff;
+int s_calPoint = 0;
+int s_calRaw[4][2] = {};
+TickType_t s_holdUntil = 0;
+
+void calTarget(int i, int* x, int* y) {
+  const int w = board::kWidth, h = board::kHeight;
+  *x = (i == 0 || i == 3) ? w / 8 : w * 7 / 8;
+  *y = (i < 2) ? h / 8 : h * 7 / 8;
+}
+
+void drawCalPage() {
+  fill(rgb565(8, 9, 14));
+  const int w = board::kWidth, h = board::kHeight;
+
+  if (s_calState == kCalActive) {
+    int tx, ty;
+    calTarget(s_calPoint, &tx, &ty);
+    rect(tx - 44, ty - 1, 89, 3, rgb565(90, 200, 255));
+    rect(tx - 1, ty - 44, 3, 89, rgb565(90, 200, 255));
+    disc(tx, ty, 7, rgb565(255, 90, 90));
+
+    char msg[48];
+    snprintf(msg, sizeof msg, "Touch target %d of 4", s_calPoint + 1);
+    drawTextAt(font::mid, (w - textW(font::mid, msg)) / 2, h / 2 - 40, msg, rgb565(255, 255, 255));
+    const char* sub = "press the dot, then release";
+    drawTextAt(font::small, (w - textW(font::small, sub)) / 2, h / 2 - 10, sub,
+               rgb565(150, 155, 175));
+    return;
+  }
+
+  const char* big = (s_calState == kCalDone) ? "Calibrated" : "Calibration failed";
+  const char* sub = (s_calState == kCalDone) ? "press BOOT to return"
+                                             : "press BOOT to try again";
+  drawTextAt(font::big, (w - textW(font::big, big)) / 2, h / 2 - 20, big,
+             (s_calState == kCalDone) ? rgb565(90, 220, 120) : rgb565(255, 120, 120));
+  drawTextAt(font::small, (w - textW(font::small, sub)) / 2, h / 2 + 20, sub,
+             rgb565(150, 155, 175));
+}
+
+void renderCal() {
+  for (int band = 0; band < board::kHeight; band += kBandH) {
+    s_bandY0 = band;
+    s_bandY1 = (band + kBandH < board::kHeight) ? band + kBandH : board::kHeight;
+    drawCalPage();
+    display::flush(s_bandY0, s_bandY1, s_fb);
+  }
+}
+
+void beginCalibration() {
+  s_calState = kCalActive;
+  s_calPoint = 0;
+  ESP_LOGW(TAG, "touch calibration started");
+  renderCal();
+}
+
+// Record one press and move on, or finish and fit.
+void calibrationPress(uint16_t rawX, uint16_t rawY) {
+  s_calRaw[s_calPoint][0] = rawX;
+  s_calRaw[s_calPoint][1] = rawY;
+  ESP_LOGI(TAG, "cal point %d raw=(%u,%u)", s_calPoint + 1, rawX, rawY);
+  s_calPoint++;
+
+  if (s_calPoint < 4) {
+    renderCal();
+    return;
+  }
+
+  int scr[4][2] = {};
+  for (int i = 0; i < 4; i++) calTarget(i, &scr[i][0], &scr[i][1]);
+  Affine fitted{};
+  if (fitAffine(s_calRaw, scr, &fitted) && saveCal(fitted)) {
+    s_cal = fitted;
+    s_calState = kCalDone;
+    ESP_LOGI(TAG, "touch calibration saved");
+  } else {
+    s_calState = kCalFailed;
+    ESP_LOGE(TAG, "touch calibration rejected");
+  }
+  renderCal();
+}
+
 void render() {
   for (int band = 0; band < board::kHeight; band += kBandH) {
     s_bandY0 = band;
@@ -602,6 +796,17 @@ void init(const cfg::UiConfig& config, MqttClient* mqtt,
   s_mqttUp = mqttUp;
   if (s_cfg.title.empty()) s_cfg.title = "panel";
 
+  loadCal();
+
+  // BOOT (GPIO 0) is the only button on the board that is not on the glass, so it
+  // is the natural way into calibration without adding UI.
+  gpio_config_t boot = {};
+  boot.pin_bit_mask = 1ULL << board::kBootButton;
+  boot.mode = GPIO_MODE_INPUT;
+  boot.pull_up_en = GPIO_PULLUP_ENABLE;
+  boot.intr_type = GPIO_INTR_DISABLE;
+  gpio_config(&boot);
+
   layout();
   for (const auto& b : s_cfg.buttons)
     ESP_LOGI(TAG, "button '%s' %s at %d,%d %dx%d -> %s", b.label.c_str(),
@@ -619,6 +824,7 @@ void run() {
   bool dirty = true;  // render once at startup
   uint32_t previewSeq = 0;
   bool wasPressed = false;
+  bool wasBoot = false;
   bool wasWifi = false, wasMqtt = false;
   long lastMinute = -1;  // footer clock, -1 = not synced yet
   const TickType_t pollTicks = pdMS_TO_TICKS((uint32_t)s_cfg.pollSeconds * 1000);
@@ -632,10 +838,31 @@ void run() {
 
     const int x = px, y = py;
 
+    // BOOT enters calibration from the normal UI, and leaves it afterwards. It is
+    // debounced by requiring a release between presses.
+    const bool bootDown = gpio_get_level(board::kBootButton) == 0;
+    if (bootDown && !wasBoot) {
+      if (s_calState == kCalOff) {
+        beginCalibration();
+      } else if (s_calState != kCalActive) {
+        s_calState = kCalOff;  // back to the panel
+        dirty = true;
+      } else {
+        ESP_LOGW(TAG, "touch calibration abandoned");
+        s_calState = kCalOff;
+        dirty = true;
+      }
+    }
+    wasBoot = bootDown;
+
     if (pressed && !wasPressed) {
-      ESP_LOGI(TAG, "tap raw=(%u,%u) -> screen=(%d,%d) s=%u", rawX, rawY, x, y, (unsigned)strength);
-      handleTap(x, y);
-      dirty = true;
+      if (s_calState == kCalActive) {
+        calibrationPress(rawX, rawY);
+      } else if (s_calState == kCalOff) {
+        ESP_LOGI(TAG, "tap raw=(%u,%u) -> screen=(%d,%d) s=%u", rawX, rawY, x, y, (unsigned)strength);
+        handleTap(x, y);
+        dirty = true;
+      }
     }
     wasPressed = pressed;
 
@@ -705,7 +932,7 @@ void run() {
     // Render only when something actually changed. No periodic redraw — the
     // screen stays still otherwise.
     if (dirty) {
-      render();
+      if (s_calState == kCalOff) render(); else renderCal();
       dirty = false;
     }
 

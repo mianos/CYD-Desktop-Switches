@@ -78,6 +78,10 @@ constexpr gpio_num_t kLedR = GPIO_NUM_NC;
 constexpr gpio_num_t kLedG = GPIO_NUM_NC;
 constexpr gpio_num_t kLedB = GPIO_NUM_NC;
 
+// BOOT strap button: the one control that is not on the glass. Used to
+// enter touch calibration at runtime.
+constexpr gpio_num_t kBootButton = GPIO_NUM_0;
+
 constexpr int kLcdSpiHz = 40 * 1000 * 1000;
 constexpr int kI2cHz    = 400 * 1000;
 

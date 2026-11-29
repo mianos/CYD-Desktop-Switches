@@ -55,6 +55,10 @@ constexpr gpio_num_t kTouchIrq = GPIO_NUM_21;
 constexpr gpio_num_t kTouchRst = GPIO_NUM_25;
 constexpr int kTouchI2cPort = 1;
 
+// BOOT strap button: the one control that is not on the glass. Used to
+// enter touch calibration at runtime.
+constexpr gpio_num_t kBootButton = GPIO_NUM_0;
+
 constexpr int kLcdSpiHz = 40 * 1000 * 1000;
 constexpr int kI2cHz    = 400 * 1000;
 

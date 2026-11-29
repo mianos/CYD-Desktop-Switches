@@ -46,6 +46,10 @@ constexpr gpio_num_t kTouchMosi = GPIO_NUM_32;
 constexpr gpio_num_t kTouchMiso = GPIO_NUM_39;  // input-only pad, fine for MISO
 constexpr gpio_num_t kTouchIrq  = GPIO_NUM_36;  // PENIRQ, externally pulled up
 
+// BOOT strap button: the one control that is not on the glass. Used to
+// enter touch calibration at runtime.
+constexpr gpio_num_t kBootButton = GPIO_NUM_0;
+
 constexpr int kLcdSpiHz   = 40 * 1000 * 1000;
 constexpr int kTouchSpiHz = 2 * 1000 * 1000;  // XPT2046 tops out around 2.5 MHz
 constexpr int kTouchPressureMin = 400;  // untouched reads 2..192, presses 1483+
