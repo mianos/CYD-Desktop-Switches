@@ -21,6 +21,13 @@
 #  define PANEL_MQTT_SERVER ""
 #endif
 
+// Device name at first boot. It is the base topic, the MQTT client id and the
+// hostname, so two panels in the same house must not share it. Override per
+// build in local_settings.h; the stored NVS value wins after that.
+#ifndef PANEL_SENSOR_NAME
+#  define PANEL_SENSOR_NAME "bedroom"
+#endif
+
 // Bedroom-panel settings schema — persistence lives in mianesp's settingsbase.
 // Member initialisers are the compiled-in defaults; missing or unparseable NVS
 // config falls back to them (logged).
@@ -35,7 +42,7 @@ struct Settings : SettingsBase {
     int         mqttPort   = 1883;
     std::string mqttUser   = "";
     std::string mqttPass   = "";
-    std::string sensorName = "bedroom";
+    std::string sensorName = PANEL_SENSOR_NAME;
 
     // Backlight. The panel sits beside a bed, so the ceiling is what the user
     // chose and the floor is how dim it may fall at night; the camera decides
