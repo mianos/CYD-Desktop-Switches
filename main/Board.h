@@ -20,7 +20,9 @@
 //   BOARD_HAS_RGB_LED    an RGB status LED is fitted
 #include "sdkconfig.h"
 
-#if defined(CONFIG_PANEL_BOARD_CYD_2432S028R)
+#if defined(CONFIG_PANEL_BOARD_FREENOVE_FNK0114N_3P5)
+#include "boards/freenove_fnk0114n_3p5.h"
+#elif defined(CONFIG_PANEL_BOARD_CYD_2432S028R)
 #include "boards/cyd_2432s028r.h"
 #elif defined(CONFIG_PANEL_BOARD_CYD_3248S035C)
 #include "boards/cyd_3248s035c.h"

@@ -167,6 +167,13 @@ constexpr uint8_t kCmdZ2 = 0xC1;
 void initTouch() {
   // The XPT2046 has its own bus on this board: SCLK=25, MOSI=32, MISO=39. It is
   // NOT on the display bus (13/12/14), so the LCD keeps its 40 MHz.
+#if BOARD_TOUCH_SHARES_LCD_BUS
+  // The controller hangs off the display's own bus, sharing MOSI/MISO/SCLK and
+  // taking only its own chip select, so there is nothing to initialise - just add
+  // a slower device. The bus driver reprograms the clock per transfer, so the
+  // panel keeps its 40 MHz.
+  const spi_host_device_t touchHost = SPI2_HOST;
+#else
   spi_bus_config_t bus = {};
   bus.sclk_io_num = board::kTouchSclk;
   bus.mosi_io_num = board::kTouchMosi;
@@ -178,26 +185,31 @@ void initTouch() {
     ESP_LOGW(TAG, "touch SPI bus failed; touch disabled");
     return;
   }
+  const spi_host_device_t touchHost = SPI3_HOST;
+#endif
 
   spi_device_interface_config_t dev = {};
   dev.mode = 0;
   dev.clock_speed_hz = board::kTouchSpiHz;
   dev.spics_io_num = board::kTouchCs;
   dev.queue_size = 1;
-  if (spi_bus_add_device(SPI3_HOST, &dev, &s_touchSpi) != ESP_OK) {
+  if (spi_bus_add_device(touchHost, &dev, &s_touchSpi) != ESP_OK) {
     ESP_LOGW(TAG, "touch device add failed; touch disabled");
     s_touchSpi = nullptr;
     return;
   }
 
-  // PENIRQ (GPIO36) is an input-only pad with no internal pull-up; the board
-  // provides the external one. Just make sure it is an input.
+if constexpr (board::kTouchIrq != GPIO_NUM_NC) {
+  // Where the board wires PENIRQ it is an input-only pad with no internal
+  // pull-up; the board supplies the external one. Presence is still taken from
+  // pressure, so this only stops the pin floating.
   gpio_config_t irq = {};
   irq.pin_bit_mask = 1ULL << board::kTouchIrq;
   irq.mode = GPIO_MODE_INPUT;
   irq.pull_up_en = GPIO_PULLUP_DISABLE;  // not available on this pad
   irq.intr_type = GPIO_INTR_DISABLE;
   gpio_config(&irq);
+}
   s_touchReady = true;
 }
 
@@ -312,6 +324,7 @@ bool readTouchImpl(uint16_t* x, uint16_t* y, uint16_t* strength);
 
 }  // namespace
 
+
 bool readTouch(uint16_t* x, uint16_t* y, uint16_t* strength) {
   return readTouchImpl(x, y, strength);
 }
@@ -322,6 +335,9 @@ void init() {
   initLed();
   initPanel();
   initTouch();
+#if defined(PANEL_BL_SWEEP)
+  backlightSweep();
+#endif
   ESP_LOGI(TAG, "%s %dx%d up, touch %s",
 #if BOARD_PANEL_ILI9341
            "ILI9341",

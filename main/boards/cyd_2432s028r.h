@@ -17,9 +17,9 @@
 //
 // Pins, orientation and the touch ranges below all come from the office project
 // this one was ported from, where they were calibrated on this exact glass.
-#define BOARD_PANEL_ST7789 0
+#define BOARD_PANEL_ST7789 1
 #define BOARD_PANEL_ST7796 0
-#define BOARD_PANEL_ILI9341 1
+#define BOARD_PANEL_ILI9341 0
 #define BOARD_TOUCH_I2C_CST816S 0
 #define BOARD_TOUCH_I2C_GT911 0
 #define BOARD_TOUCH_XPT2046 1

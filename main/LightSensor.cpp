@@ -97,7 +97,7 @@ int probeMean() {
     return n ? static_cast<int>(sum / n) : -1;
 }
 
-#else  // BOARD_HAS_LDR
+#elif BOARD_HAS_LDR
 
 // mean grey -> lux for the divider. Guesswork of the same standing as the camera
 // table, and unusable until it is fitted against a real meter: an LDR's response
@@ -269,7 +269,7 @@ bool grab(float* out) {
     return true;
 }
 
-#else  // BOARD_HAS_LDR
+#elif BOARD_HAS_LDR
 
 bool init() {
     adc_oneshot_unit_init_cfg_t unit = {};
@@ -314,6 +314,16 @@ bool grab(float* out) {
     *out = mean;
     return true;
 }
+
+#else  // no light sensor on this board
+
+// Nothing to read: the panel runs at its configured brightness. The callers
+// already treat a sensor that never comes up this way, so this is the honest
+// "absent" case rather than a fabricated reading.
+constexpr LuxPoint kLuxTable[] = {{0, 0}, {255, 0}};  // never used; keeps sample() one shape
+
+bool init() { return false; }
+bool grab(float*) { return false; }
 
 #endif
 

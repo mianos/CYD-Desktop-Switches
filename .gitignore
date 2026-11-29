@@ -1,7 +1,9 @@
 build/
 build-esp32/
+build-fnk/
 sdkconfig
 sdkconfig.esp32
+sdkconfig.fnk
 sdkconfig.old
 managed_components/
 dependencies.lock

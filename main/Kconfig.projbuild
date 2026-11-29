@@ -18,6 +18,14 @@ menu "Bedroom panel"
             bool "CYD ESP32-2432S028R (bedroom: 2.8in, resistive)"
             depends on IDF_TARGET_ESP32
 
+        config PANEL_BOARD_FREENOVE_FNK0114N_3P5
+            bool "Freenove FNK0114N (bedroom: 3.5in ST7796, resistive)"
+            depends on IDF_TARGET_ESP32
+            help
+                Freenove's 3.5" ESP32 display. Backlight on GPIO 27 and the
+                XPT2046 shares the display's SPI bus, so neither the Sunton 3.5"
+                pins nor the 2.8" CYD's apply.
+
         config PANEL_BOARD_CYD_3248S035C
             bool "Sunton ESP32-3248S035C (bedroom: 3.5in CYD, capacitive)"
             depends on IDF_TARGET_ESP32
