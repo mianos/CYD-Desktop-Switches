@@ -144,7 +144,7 @@ TickType_t s_flashUntil = 0;
 constexpr TickType_t kFlashMs = pdMS_TO_TICKS(350);
 
 TickType_t s_lastQuery = 0;
-bool s_queryNow = true;  // ask for every button's state once we are connected
+bool s_queryNow = true;  // send every query once connected
 
 constexpr uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
   return static_cast<uint16_t>(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
