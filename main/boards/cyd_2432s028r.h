@@ -17,9 +17,9 @@
 //
 // Pins, orientation and the touch ranges below all come from the office project
 // this one was ported from, where they were calibrated on this exact glass.
-#define BOARD_PANEL_ST7789 1
+#define BOARD_PANEL_ST7789 0
 #define BOARD_PANEL_ST7796 0
-#define BOARD_PANEL_ILI9341 0
+#define BOARD_PANEL_ILI9341 1
 #define BOARD_TOUCH_I2C_CST816S 0
 #define BOARD_TOUCH_I2C_GT911 0
 #define BOARD_TOUCH_XPT2046 1
@@ -81,7 +81,9 @@ constexpr bool kUpsideDown = true;
 constexpr bool kSwapXY  = true;
 constexpr bool kMirrorX = kUpsideDown;  // MX
 constexpr bool kMirrorY = kUpsideDown;  // MY
-constexpr bool kRgbOrderBgr = true;
+// The ILI9341 init table sets the BGR bit itself (MADCTL comes out 0x08), so the
+// element order here only has to agree with the original build: RGB.
+constexpr bool kRgbOrderBgr = false;
 
 constexpr bool kTouchSwapXY  = false;
 constexpr bool kTouchMirrorX = false;
