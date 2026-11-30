@@ -9,17 +9,12 @@
 #include "JsonWrapper.h"
 #include "WifiWebServer.h"
 
-// Bedroom panel HTTP surface, layered on the shared mianesp WebServer base
-// (/reset, /set_hostname, /healthz). It adds the OTA endpoints the other
-// mianesp devices expose, so firmware is pushed the same way everywhere:
-//   GET  /firmware   running image version / partition
-//   POST /firmware   raw .bin body -> inactive OTA slot -> reboot
-// Handlers recover this instance from req->user_ctx.
+// Adds the OTA routes to the shared mianesp web server (/reset, /set_hostname,
+// /healthz):
+//   GET  /firmware   running version and partition
+//   POST /firmware   raw .bin into the inactive slot, then reboot
 class PanelWebServer : public WifiWebServer {
 public:
-    // broker/sensor/buttons are reported by /healthz: a panel whose buttons do
-    // nothing is almost always pointed at the wrong broker, or still running the
-    // built-in placeholder topics, and both are visible in one request.
     PanelWebServer(WifiWebContext* ctx, std::string broker, std::string sensor,
                    std::string buttons, const std::atomic<bool>* wifiUp,
                    const std::atomic<bool>* mqttUp);

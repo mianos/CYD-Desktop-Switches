@@ -229,8 +229,15 @@ Sunton BSP respectively, not from guesswork. Specific traps:
 - **Rendering is banded** (`kBandH` 24) into internal DMA heap. On the S3 board
   PSRAM is for the camera only; on the CYD there is none, so nothing may assume
   it. Do not move the band buffer to PSRAM casually.
-- Comments explain *why*, in prose, and are worth keeping accurate. The office
-  project's comments are the record of several dead ends.
+- **Comments are one line, and mostly absent.** Keep one only where a reader
+  would otherwise be surprised: a pin that is not the obvious one, a protocol
+  shape, an order that matters. No narrative, no restating the code, no "we" or
+  "you", no explaining why the design is nice. If it needs two sentences, it is
+  either a code change or it should be deleted.
+- **Idiomatic C++20, no C habits.** `static_cast` not C casts, `nullptr` not
+  `NULL`, `std::optional`/`std::pair` instead of out-parameters, `enum class`,
+  `std::array` instead of raw arrays, `'` in large literals. `-Werror` is on, so
+  the compiler settles every argument about implicit conversions.
 
 ## Gotchas that have already bitten
 

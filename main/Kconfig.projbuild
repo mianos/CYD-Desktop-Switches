@@ -4,35 +4,27 @@ menu "Bedroom panel"
         default PANEL_BOARD_WAVESHARE_S3_LCD2 if IDF_TARGET_ESP32S3
         default PANEL_BOARD_CYD_2432S028R if IDF_TARGET_ESP32
         help
-            The two boards are different machines, and the target SoC tells them
-            apart, so this normally follows set-target and never needs touching:
-            an esp32s3 build is the Waveshare in the office, an esp32 build is
-            the CYD in the bedroom. Pins and capability flags per board live in
-            main/boards/.
+            Normally set by build.sh's BOARD= through sdkconfig.board-<board>;
+            the target SoC only supplies the default.
 
         config PANEL_BOARD_WAVESHARE_S3_LCD2
-            bool "Waveshare ESP32-S3-Touch-LCD-2 (office: camera + 16MB)"
+            bool "Waveshare ESP32-S3-Touch-LCD-2 (2in, camera, 16MB)"
             depends on IDF_TARGET_ESP32S3
 
         config PANEL_BOARD_CYD_2432S028R
-            bool "CYD ESP32-2432S028R (bedroom: 2.8in, resistive)"
+            bool "CYD ESP32-2432S028R (2.8in, resistive)"
             depends on IDF_TARGET_ESP32
 
         config PANEL_BOARD_FREENOVE_FNK0114N_3P5
-            bool "Freenove FNK0114N (bedroom: 3.5in ST7796, resistive)"
+            bool "Freenove FNK0114N (3.5in ST7796, resistive)"
             depends on IDF_TARGET_ESP32
-            help
-                Freenove's 3.5" ESP32 display. Backlight on GPIO 27 and the
-                XPT2046 shares the display's SPI bus, so neither the Sunton 3.5"
-                pins nor the 2.8" CYD's apply.
 
         config PANEL_BOARD_CYD_3248S035C
-            bool "Sunton ESP32-3248S035C (bedroom: 3.5in CYD, capacitive)"
+            bool "Sunton ESP32-3248S035C (3.5in CYD, capacitive)"
             depends on IDF_TARGET_ESP32
             help
-                The same CYD idea a size up. Capacitive, so check the listing:
-                boards sold as "C" exist that are resistive with an ILI9486, and
-                their touch shares the LCD's SPI bus at 2.5 MHz.
+                Never run on glass. Boards sold as "C" also exist resistively
+                with an ILI9486, so check the listing.
     endchoice
 
     config PANEL_BRIGHTNESS
@@ -40,8 +32,6 @@ menu "Bedroom panel"
         range 1 100
         default 80
         help
-            Backlight level used until the light sensor has produced a reading,
-            and the level a panel with auto_dim off stays at. Kept as a compiled
-            default; light_poll_s / bright_floor / bright_ceil in
-            cmnd/bedroom/settings override it at runtime.
+            Level until the light sensor has a reading, and the level a panel
+            with auto_dim off stays at.
 endmenu

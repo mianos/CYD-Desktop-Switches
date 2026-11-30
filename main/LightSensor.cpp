@@ -24,18 +24,12 @@ Reading s_last;
 std::function<void(const Reading&)> s_cb;
 portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 
-// Exponential smoothing: sensor noise and a passing cloud should move the
-// backlight gradually, not flicker it. But a lamp being switched is a step, and
-// at this weight the step would take four samples to arrive — so a jump past
-// kJumpLight counts as a step and is followed almost immediately. The deadband
-// in main.cpp keeps the small stuff from repainting at all.
+// 0.3 per sample; a step past 25 mean counts follows at 0.85.
 constexpr float kSmooth = 0.3f;
 constexpr float kSmoothJump = 0.85f;
 constexpr float kJumpLight = 25.0f;  // mean counts, roughly a lamp
 
-// Preview state. The grid is a downsampled copy of the frame — for aiming, not
-// metering, so it is the full frame and not the centre crop. The LDR has no
-// preview: previewFrame() stays false because s_seq never advances.
+// Aiming preview: the full frame, downsampled. The LDR never advances s_seq.
 uint8_t s_grid[kPreviewW * kPreviewH];
 uint32_t s_seq = 0;
 bool s_preview = false;
@@ -63,22 +57,11 @@ int interpolate(const LuxPoint* table, int n, float mean) {
 
 #if BOARD_HAS_CAMERA
 
-// Fixed exposure and gain (AEC value and AGC gain registers). OV2640 ranges are
-// roughly 0-1200 and 0-30. 400 sits an ordinary room mid-scale, which is where a
-// meter wants to be. The frame rate is not settable through this driver API, so
-// the dark end is bounded by the exposure ceiling rather than by frame length.
+// AEC and AGC off, so the reading follows the room instead of being held flat.
 constexpr int kExposure = 400;
 constexpr int kGain = 2;
 
-// mean grey -> lux, interpolated. Measured at the exposure/gain above, which is
-// why they are constants next to it. The shape is the sensor's own response
-// curve: steep through the middle, compressing at both ends where noise and
-// clipping take over. Only the middle is worth anything — the ends are there so
-// the published figure degrades instead of lying outright.
-//
-// Deliberately measured rather than computed: the sensor applies gamma, the lens
-// vignettes and the module's IR-cut filter is not perfectly sharp, so a formula
-// fitted to the datasheet lands within an order of magnitude at best.
+// Fitted against a meter at the exposure above; the ends are guesses.
 constexpr LuxPoint kLuxTable[] = {
     {0, 0},     {5, 1},     {15, 3},    {30, 10},   {60, 30},
     {100, 80},  {150, 200}, {200, 500}, {240, 1200}, {255, 2000},
@@ -99,10 +82,7 @@ int probeMean() {
 
 #elif BOARD_HAS_LDR
 
-// mean grey -> lux for the divider. Guesswork of the same standing as the camera
-// table, and unusable until it is fitted against a real meter: an LDR's response
-// is steeply nonlinear and every batch differs. The shape is right (dark at 0,
-// daylight at the top), the numbers are not.
+// Same standing as the camera table, and not yet fitted against a meter.
 constexpr LuxPoint kLuxTable[] = {
     {0, 0},    {10, 1},   {25, 3},   {45, 10},   {70, 30},
     {100, 100}, {140, 300}, {180, 800}, {220, 2000}, {255, 5000},
@@ -139,17 +119,13 @@ bool init() {
     cfg.pin_href = board::kCamHref;
     cfg.pin_pclk = board::kCamPclk;
 
-    // XCLK on its own LEDC timer/channel: the backlight owns timer 0 / channel
-    // 0, and the camera driver's default would silently reprogram it.
+// XCLK on timer 1: the backlight owns timer 0 and the driver would steal it.
     cfg.xclk_freq_hz = 20000000;
     cfg.ledc_timer = LEDC_TIMER_1;
     cfg.ledc_channel = LEDC_CHANNEL_1;
 
     cfg.pixel_format = PIXFORMAT_GRAYSCALE;  // luma only; no decode needed
-    // QQVGA rather than the 96x96 minimum. 96x96 halved the bytes but also
-    // halved the response: at the same exposure the mean went flat and the
-    // reading stopped tracking the room, so the cheaper frame is the worse
-    // meter. 19 KB is not a problem.
+// QQVGA, not the 96x96 minimum: the smaller frame flattened the response.
     cfg.frame_size = FRAMESIZE_QQVGA;
     cfg.jpeg_quality = 12;
     cfg.fb_count = 1;
@@ -164,21 +140,8 @@ bool init() {
 
     sensor_t* s = esp_camera_sensor_get();
     if (s) {
-        // Auto exposure would hold the mean constant as the light changes, and
-        // auto gain would do the same a stop later — the reading has to be
-        // driven by the scene, so both go off, and then an explicit exposure
-        // and gain have to be nominated or the sensor runs at whatever the
-        // driver last left (which is what made the first readings read 9 lux at
-        // midday).
-        //
-        // These two are the calibration anchor: every figure in kLuxTable and
-        // every brightness threshold is only valid at this pair. Change one and
-        // the table has to be measured again.
-        // Order matters: set_framesize() re-enables the auto loops on this
-        // sensor, so anything that must stay fixed is applied *after* it. Doing
-        // it the other way round left AEC running, which holds the mean at
-        // roughly half scale and makes the reading look stuck at 50% whatever
-        // the room does.
+// AEC/AGC off, then an explicit exposure and gain: left on, the mean stays flat
+        // as the light changes. Framesize re-enables them, so these come after it.
         s->set_pixformat(s, PIXFORMAT_GRAYSCALE);
         s->set_framesize(s, FRAMESIZE_QQVGA);
 
@@ -297,8 +260,7 @@ bool init() {
     return true;
 }
 
-// Averaged over a handful of reads: a single ADC sample on this part is worth
-// about two bits, and the divider's source impedance is high enough to notice.
+// 16 reads: one sample of this ADC is worth about two bits.
 bool grab(float* out) {
     uint32_t sum = 0;
     constexpr int kReads = 16;
@@ -317,9 +279,7 @@ bool grab(float* out) {
 
 #else  // no light sensor on this board
 
-// Nothing to read: the panel runs at its configured brightness. The callers
-// already treat a sensor that never comes up this way, so this is the honest
-// "absent" case rather than a fabricated reading.
+// No sensor on this board; callers already treat it as absent.
 constexpr LuxPoint kLuxTable[] = {{0, 0}, {255, 0}};  // never used; keeps sample() one shape
 
 bool init() { return false; }

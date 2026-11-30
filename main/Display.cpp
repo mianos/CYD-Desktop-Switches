@@ -37,8 +37,7 @@ constexpr char TAG[] = "display";
 constexpr uint32_t kDutyMax = 4095;
 constexpr ledc_channel_t kBlChannel = LEDC_CHANNEL_0;
 
-// Status LED, on boards that have one. Its own timer, because the backlight owns
-// timer 0, and the camera's XCLK (where there is one) owns timer 1.
+// Own timer: the backlight owns timer 0 and the camera's XCLK timer 1.
 constexpr ledc_channel_t kLedChannels[3] = {LEDC_CHANNEL_2, LEDC_CHANNEL_3, LEDC_CHANNEL_4};
 constexpr gpio_num_t kLedPins[3] = {static_cast<gpio_num_t>(board::kLedR),
                                     static_cast<gpio_num_t>(board::kLedG),
@@ -65,9 +64,7 @@ bool onColorDone(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t*, void
 void initBacklight() {
   ledc_timer_config_t timer = {};
   timer.speed_mode = LEDC_LOW_SPEED_MODE;
-  // 12-bit rather than 10: at a bedside floor of one or two percent, 1023 steps
-  // put only a handful of duties under it and the dimmest settings come out in
-  // visible jumps. 12-bit still leaves 10 kHz comfortably inside the divider.
+  // 12-bit: 10-bit quantises the bottom few percent into visible steps.
   timer.duty_resolution = LEDC_TIMER_12_BIT;
   timer.timer_num = LEDC_TIMER_0;
   timer.freq_hz = 10000;
@@ -143,9 +140,7 @@ void initPanel() {
 #endif
   ESP_ERROR_CHECK(esp_lcd_panel_reset(s_panel));
   ESP_ERROR_CHECK(esp_lcd_panel_init(s_panel));
-  // The Waveshare IPS panel comes up with inverted colour; the vendor BSP clears
-  // it with invert_color(true), and without it the whole picture is a negative.
-  // The ST7796 and the ILI9341 do not want it.
+  // Only the Waveshare's ST7789 wants this; the ILI9341 and ST7796 do not.
 #if BOARD_PANEL_ST7789
   ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, true));
 #endif
@@ -157,21 +152,16 @@ void initPanel() {
 
 #if BOARD_TOUCH_XPT2046
 
-// XPT2046 command bytes. X/Y use 12-bit differential mode; Z1/Z2 must be
-// single-ended (SER/DFR=1) for the touch-pressure measurement to be valid.
+// X/Y are 12-bit differential; Z1/Z2 must be single-ended for pressure.
 constexpr uint8_t kCmdX = 0xD0;
 constexpr uint8_t kCmdY = 0x90;
 constexpr uint8_t kCmdZ1 = 0xB1;
 constexpr uint8_t kCmdZ2 = 0xC1;
 
 void initTouch() {
-  // The XPT2046 has its own bus on this board: SCLK=25, MOSI=32, MISO=39. It is
-  // NOT on the display bus (13/12/14), so the LCD keeps its 40 MHz.
+  // Own bus here, so the LCD keeps its 40 MHz.
 #if BOARD_TOUCH_SHARES_LCD_BUS
-  // The controller hangs off the display's own bus, sharing MOSI/MISO/SCLK and
-  // taking only its own chip select, so there is nothing to initialise - just add
-  // a slower device. The bus driver reprograms the clock per transfer, so the
-  // panel keeps its 40 MHz.
+  // Shared bus: just add a slower device, the driver reprograms the clock per transfer.
   const spi_host_device_t touchHost = SPI2_HOST;
 #else
   spi_bus_config_t bus = {};
@@ -200,9 +190,7 @@ void initTouch() {
   }
 
 if constexpr (board::kTouchIrq != GPIO_NUM_NC) {
-  // Where the board wires PENIRQ it is an input-only pad with no internal
-  // pull-up; the board supplies the external one. Presence is still taken from
-  // pressure, so this only stops the pin floating.
+  // No internal pull-up on this pad; presence still comes from pressure.
   gpio_config_t irq = {};
   irq.pin_bit_mask = 1ULL << board::kTouchIrq;
   irq.mode = GPIO_MODE_INPUT;
@@ -223,30 +211,24 @@ uint16_t xptRead(uint8_t cmd) {
   t.rx_buffer = rx;
   // Polling avoids sharing the interrupt/queue path with the async LCD DMA.
   if (spi_device_polling_transmit(s_touchSpi, &t) != ESP_OK) return 0;
-  // 12-bit result: the converter's 12 data bits sit in the top of the 16 reply
-  // bits, so shift right by 3 to land them in bits 11..0.
+  // The 12 data bits sit in the top of the 16-bit reply.
   return static_cast<uint16_t>((static_cast<uint16_t>(rx[1]) << 5) | (rx[2] >> 3));
 }
 
-bool readTouchImpl(uint16_t* x, uint16_t* y, uint16_t* strength) {
-  if (!s_touchSpi) return false;
+std::optional<Touch> readTouchImpl() {
+  if (!s_touchSpi) return std::nullopt;
   const uint16_t z1 = xptRead(kCmdZ1);
   const uint16_t z2 = xptRead(kCmdZ2);
-  const uint16_t pressure = static_cast<uint16_t>(z1 + 4095 - z2);
-  if (strength) *strength = pressure;
-  // While the pen is up the plate reads a near-zero difference; the board's
-  // ranges are only meaningful once it is down, so gate on pressure.
-  if (pressure < board::kTouchPressureMin) return false;
-  if (x) *x = xptRead(kCmdX);
-  if (y) *y = xptRead(kCmdY);
-  return true;
+  const auto pressure = static_cast<uint16_t>(z1 + 4095 - z2);
+  // Gate on pressure: the ranges only mean anything while the plate is down.
+  if (pressure < board::kTouchPressureMin) return std::nullopt;
+  return Touch{xptRead(kCmdX), xptRead(kCmdY), pressure};
 }
 
 #else  // I2C touch
 
 void initTouch() {
-  // IDF v6 drives I2C through i2c_master; the legacy port-based driver the
-  // vendor demos use is gone.
+  // IDF v6: i2c_master, not the legacy port driver.
   i2c_master_bus_config_t bus = {};
   bus.i2c_port = static_cast<i2c_port_t>(board::kTouchI2cPort);
   bus.sda_io_num = board::kI2cSda;
@@ -261,9 +243,7 @@ void initTouch() {
     return;
   }
 
-  // Built by hand rather than with the per-driver ESP_LCD_TOUCH_IO_I2C_*_CONFIG()
-  // macros: those name fields in an order the v6 struct no longer declares them
-  // in, which is an error in C++20.
+  // By hand: the v6 struct no longer matches the vendor's macros.
   esp_lcd_panel_io_handle_t tp_io = nullptr;
   esp_lcd_panel_io_i2c_config_t tp_io_cfg = {};
 #if BOARD_TOUCH_I2C_GT911
@@ -304,29 +284,24 @@ void initTouch() {
   s_touchReady = true;
 }
 
-bool readTouchImpl(uint16_t* x, uint16_t* y, uint16_t* strength) {
-  if (!s_touch) return false;
-  if (esp_lcd_touch_read_data(s_touch) != ESP_OK) return false;
+std::optional<Touch> readTouchImpl() {
+  if (!s_touch) return std::nullopt;
+  if (esp_lcd_touch_read_data(s_touch) != ESP_OK) return std::nullopt;
   esp_lcd_touch_point_data_t point = {};
   uint8_t count = 0;
-  const bool pressed = esp_lcd_touch_get_data(s_touch, &point, &count, 1) == ESP_OK && count > 0;
-  if (pressed) {
-    if (x) *x = point.x;
-    if (y) *y = point.y;
-  }
-  if (strength) *strength = point.strength;
-  return pressed;
+  if (esp_lcd_touch_get_data(s_touch, &point, &count, 1) != ESP_OK || count == 0)
+    return std::nullopt;
+  return Touch{point.x, point.y, point.strength};
 }
 
 #endif  // touch flavour
 
-bool readTouchImpl(uint16_t* x, uint16_t* y, uint16_t* strength);
+std::optional<Touch> readTouchImpl();
 
 }  // namespace
 
-
-bool readTouch(uint16_t* x, uint16_t* y, uint16_t* strength) {
-  return readTouchImpl(x, y, strength);
+std::optional<Touch> readTouch() {
+  return readTouchImpl();
 }
 
 void init() {
@@ -352,9 +327,7 @@ void init() {
 void setBrightness(int percent) {
   if (percent < 0) percent = 0;
   if (percent > 100) percent = 100;
-  // Gamma 2.2 on the duty. Backlight output is roughly linear in duty while the
-  // eye is not, so a linear percentage makes everything under about 30 % look
-  // the same. The curve spends the resolution where it is needed.
+  // Gamma 2.2: the backlight is linear in duty, the eye is not.
   const float scaled = std::pow(percent / 100.0f, 2.2f);
   ledc_set_duty(LEDC_LOW_SPEED_MODE, kBlChannel,
                 static_cast<uint32_t>(scaled * kDutyMax + 0.5f));
@@ -370,8 +343,7 @@ void setLed(uint8_t r, uint8_t g, uint8_t b) {
     ledc_update_duty(LEDC_LOW_SPEED_MODE, kLedChannels[i]);
   }
 #else
-  // The ESP32-S3-Touch-LCD-2 has no RGB status LED. The UI already carries
-  // Wi-Fi/MQTT state in the status bar, so there is nothing to mirror here.
+  // No RGB LED on this board.
   (void)r;
   (void)g;
   (void)b;
@@ -381,12 +353,10 @@ void setLed(uint8_t r, uint8_t g, uint8_t b) {
 void flush(int y0, int y1, uint16_t* fb) {
   if (!s_panel) return;
   const int pixels = board::kWidth * (y1 - y0);
-  // The panel wants big-endian RGB565 over SPI and the buffer is little-endian,
-  // so swap each pixel in place before handing it to the DMA.
+  // Big-endian RGB565 over SPI; the buffer is little-endian.
   for (int i = 0; i < pixels; i++)
     fb[i] = static_cast<uint16_t>((fb[i] >> 8) | (fb[i] << 8));
-  // draw_bitmap queues the transfer and returns immediately; wait for the ISR
-  // so the caller can safely overwrite fb with the next band.
+  // draw_bitmap is async; wait for the ISR before the buffer is reused.
   xSemaphoreTake(s_colorDone, 0);
   esp_lcd_panel_draw_bitmap(s_panel, 0, y0, board::kWidth, y1, fb);
   xSemaphoreTake(s_colorDone, pdMS_TO_TICKS(200));

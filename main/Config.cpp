@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <cstring>
+#include <memory>
 
 #include "esp_log.h"
 
@@ -15,18 +15,14 @@ namespace {
 
 constexpr char TAG[] = "cfg";
 
-std::string textOf(const cJSON* item) {
-    if (!item) return {};
-    return scalarText(item);
-}
+using JsonPtr = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
 
-// Pull the object field `key` out of `parent` as a plain string.
-std::string str(const cJSON* parent, const char* key) {
+std::string fieldText(const cJSON* parent, const char* key) {
     if (!parent) return {};
-    return textOf(cJSON_GetObjectItem(parent, key));
+    return scalarText(cJSON_GetObjectItem(parent, key));
 }
 
-// `on` may be a single scalar or an array of them.
+// `on` may be a scalar or an array of them.
 void collectOnValues(const cJSON* item, std::vector<std::string>& out) {
     if (!item) return;
     if (cJSON_IsArray(item)) {
@@ -35,35 +31,33 @@ void collectOnValues(const cJSON* item, std::vector<std::string>& out) {
     } else {
         out.push_back(scalarText(item));
     }
-    out.erase(std::remove_if(out.begin(), out.end(),
-                             [](const std::string& s) { return s.empty(); }),
-              out.end());
+    std::erase_if(out, [](const std::string& s) { return s.empty(); });
 }
 
 bool parseButton(const cJSON* item, int row, UiConfig& out, std::string& err) {
     Button b;
     b.row = row;
-    b.label = str(item, "label");
+    b.label = fieldText(item, "label");
+    b.showState = fieldText(item, "show") == "state";
 
     const cJSON* publish = cJSON_GetObjectItem(item, "publish");
-    b.topic = str(publish, "topic");
-    b.on    = str(publish, "on");
-    b.off   = str(publish, "off");
-    b.press = str(publish, "press");
+    b.topic = fieldText(publish, "topic");
+    b.on    = fieldText(publish, "on");
+    b.off   = fieldText(publish, "off");
+    b.press = fieldText(publish, "press");
 
     const cJSON* state = cJSON_GetObjectItem(item, "state");
     if (cJSON_IsObject(state)) {
-        b.stateTopic = str(state, "topic");
-        b.statePath  = str(state, "path");
-    b.showState  = str(item, "show") == "state";
+        b.stateTopic = fieldText(state, "topic");
+        b.statePath  = fieldText(state, "path");
         collectOnValues(cJSON_GetObjectItem(state, "on"), b.onValues);
         if (!b.stateTopic.empty() && b.onValues.empty()) b.onValues.emplace_back("ON");
     }
 
     const cJSON* query = cJSON_GetObjectItem(item, "query");
     if (cJSON_IsObject(query)) {
-        b.queryTopic   = str(query, "topic");
-        b.queryPayload = str(query, "payload");
+        b.queryTopic   = fieldText(query, "topic");
+        b.queryPayload = fieldText(query, "payload");
     }
 
     if (b.label.empty()) {
@@ -90,8 +84,7 @@ std::string scalarText(const cJSON* item) {
     if (cJSON_IsBool(item)) return cJSON_IsTrue(item) ? "true" : "false";
     if (cJSON_IsNumber(item)) {
         char buf[32];
-        // %g keeps integers integral (1 rather than 1.000000).
-        snprintf(buf, sizeof buf, "%g", item->valuedouble);
+        snprintf(buf, sizeof buf, "%g", item->valuedouble);  // 1, not 1.000000
         return buf;
     }
     return {};
@@ -106,17 +99,16 @@ bool parse(const std::string& json, UiConfig& out, std::string& err) {
         return false;
     }
 
-    cJSON* root = cJSON_Parse(json.c_str());
+    const JsonPtr root(cJSON_Parse(json.c_str()), cJSON_Delete);
     if (!root) {
         const char* at = cJSON_GetErrorPtr();
         err = std::string("invalid JSON near: ") + (at ? at : "?");
         return false;
     }
 
-    const cJSON* rows = cJSON_GetObjectItem(root, "rows");
+    const cJSON* rows = cJSON_GetObjectItem(root.get(), "rows");
     if (!cJSON_IsArray(rows)) {
         err = "missing 'rows' array";
-        cJSON_Delete(root);
         return false;
     }
 
@@ -124,13 +116,15 @@ bool parse(const std::string& json, UiConfig& out, std::string& err) {
     int rowIdx = 0;
     const cJSON* row = nullptr;
     cJSON_ArrayForEach(row, rows) {
-        if (rowIdx >= (int)kMaxRows) {
+        if (rowIdx >= static_cast<int>(kMaxRows)) {
             err = "too many rows";
             ok = false;
             break;
         }
         const cJSON* height = cJSON_GetObjectItem(row, "height");
-        out.rowHeights.push_back(cJSON_IsNumber(height) ? (int)height->valuedouble : 0);
+        out.rowHeights.push_back(cJSON_IsNumber(height)
+                                     ? static_cast<int>(height->valuedouble)
+                                     : 0);
 
         const cJSON* buttons = cJSON_GetObjectItem(row, "buttons");
         if (!cJSON_IsArray(buttons)) {
@@ -155,12 +149,12 @@ bool parse(const std::string& json, UiConfig& out, std::string& err) {
     }
 
     if (ok) {
-        const cJSON* title = cJSON_GetObjectItem(root, "title");
+        const cJSON* title = cJSON_GetObjectItem(root.get(), "title");
         if (cJSON_IsString(title)) out.title = title->valuestring;
 
-        const cJSON* poll = cJSON_GetObjectItem(root, "poll_s");
+        const cJSON* poll = cJSON_GetObjectItem(root.get(), "poll_s");
         if (cJSON_IsNumber(poll)) {
-            const int secs = (int)poll->valuedouble;
+            const int secs = static_cast<int>(poll->valuedouble);
             out.pollSeconds = secs > 0 ? secs : 0;  // 0 disables periodic queries
         }
         if (out.buttons.empty()) {
@@ -169,19 +163,18 @@ bool parse(const std::string& json, UiConfig& out, std::string& err) {
         }
     }
 
-    cJSON_Delete(root);
     if (!ok) out = UiConfig{};
     return ok;
 }
 
 const char* defaultJson() {
-    static std::string text;
-    if (text.empty()) {
-        // EMBED_TXTFILES appends a NUL; drop it and any newline padding.
-        size_t len = (size_t)(def_cfg_end - def_cfg_start);
-        while (len > 0 && (def_cfg_start[len - 1] == '\0' || def_cfg_start[len - 1] == '\n')) len--;
-        text.assign(def_cfg_start, len);
-    }
+    static const std::string text = [] {
+        size_t len = static_cast<size_t>(def_cfg_end - def_cfg_start);
+        // EMBED_TXTFILES appends a NUL, and the file ends in newlines.
+        while (len > 0 && (def_cfg_start[len - 1] == '\0' || def_cfg_start[len - 1] == '\n'))
+            len--;
+        return std::string(def_cfg_start, len);
+    }();
     return text.c_str();
 }
 

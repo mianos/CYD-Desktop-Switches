@@ -1,11 +1,15 @@
 #include "Ui.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <optional>
 #include <regex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <cJSON.h>
@@ -30,28 +34,13 @@ namespace {
 
 constexpr char TAG[] = "ui";
 
-// Touch mapping. Calibrated on the actual glass, from a corner-to-corner press
-// at each corner; those four raw pairs are recorded in AGENTS.md.
-//
-// The CST816D's axes are transposed against the panel's: raw Y spans the 320-px
-// axis (low at the left edge, high at the right), raw X spans the 240-px axis
-// (high at the top edge, low at the bottom). Both come out of the driver
-// unscaled, so they are put through here.
-//
-// The ranges are the measured edge values, widened slightly to account for the
-// presses landing a few pixels inside the bezel. Calibrating again is four
-// numbers — press each corner and read `tap raw=` from the log.
-// Raw ranges belong to the glass, not to this file: they are the product of the
-// grid calibration done on the unit and live in the board header, so a different
-// panel carries its own numbers instead of editing these. They are stored in
-// screen terms, already ordered whichever way that panel reads.
+// Raw ranges come from the board header, in the controller's own axes.
 constexpr int kRawXMin = board::kTouchRawXMin, kRawXMax = board::kTouchRawXMax;
 constexpr int kRawYMin = board::kTouchRawYMin, kRawYMax = board::kTouchRawYMax;
 
 constexpr TickType_t kFrameMs = pdMS_TO_TICKS(20);
 
-// Map a raw reading in [inMin, inMax] onto [0, outMax], clamped. inMax may be
-// below inMin, which is how the reversed axis above is expressed.
+// Maps [inMin, inMax] onto [0, outMax], clamped; inMax below inMin reverses it.
 int mapAxis(int v, int inMin, int inMax, int outMax) {
   const int span = inMax - inMin;
   int out = (v - inMin) * outMax / (span != 0 ? span : 1);
@@ -61,13 +50,7 @@ int mapAxis(int v, int inMin, int inMax, int outMax) {
 }
 
 // --- Touch calibration --------------------------------------------------------
-//
-// The board header carries ranges measured on a *different* unit of the same
-// panel type, which is close but rarely exact. Rather than reflashing to correct
-// them, the panel fits an affine map from raw controller units to screen pixels
-// from four corner presses (BOOT enters it) and keeps the result in NVS. An
-// affine map also absorbs transposition, mirroring and axis reversal, so none of
-// that has to be guessed right in the header.
+// Four corner presses fit an affine map into NVS; it outranks the header's ranges.
 struct Affine {
   float a, b, c, d, e, f;
   bool valid = false;
@@ -108,54 +91,34 @@ bool saveCal(const Affine& c) {
   return ok;
 }
 
-// Convert a raw touch sample into landscape screen pixels.
-//
-// A controller may report transposed against the glass; the board header says
-// whether this one does, and if so the raw axes are swapped first. Otherwise the
-// mapping is direct, with a reversed axis expressed by handing mapAxis its range
-// high-first. The panel's own MADCTL rotation is already accounted for by this
-// pairing; if board::kMirrorX/kMirrorY change, these two lines change with them.
-void touchToScreen(uint16_t rawX, uint16_t rawY, int* sx, int* sy) {
+// Raw sample to landscape pixels; kTouchTransposed says whether to swap first.
+std::pair<int, int> touchToScreen(uint16_t rawX, uint16_t rawY) {
   if (s_cal.valid) {
     const float rx = rawX, ry = rawY;
-    int x = (int)lroundf(s_cal.a * rx + s_cal.b * ry + s_cal.c);
-    int y = (int)lroundf(s_cal.d * rx + s_cal.e * ry + s_cal.f);
-    if (x < 0) x = 0;
-    if (x > board::kWidth - 1) x = board::kWidth - 1;
-    if (y < 0) y = 0;
-    if (y > board::kHeight - 1) y = board::kHeight - 1;
-    *sx = x;
-    *sy = y;
-    return;
+    const int x = static_cast<int>(lroundf(s_cal.a * rx + s_cal.b * ry + s_cal.c));
+    const int y = static_cast<int>(lroundf(s_cal.d * rx + s_cal.e * ry + s_cal.f));
+    return {std::clamp(x, 0, board::kWidth - 1), std::clamp(y, 0, board::kHeight - 1)};
   }
   const uint16_t x = board::kTouchTransposed ? rawY : rawX;
   const uint16_t y = board::kTouchTransposed ? rawX : rawY;
-  *sx = mapAxis(x, kRawXMin, kRawXMax, board::kWidth - 1);
-  *sy = mapAxis(y, kRawYMin, kRawYMax, board::kHeight - 1);
+  return {mapAxis(x, kRawXMin, kRawXMax, board::kWidth - 1),
+          mapAxis(y, kRawYMin, kRawYMax, board::kHeight - 1)};
 }
 
-// The ESP32-S3 has PSRAM, but the band buffer still lives in internal DMA
-// heap: the panel is redrawn in strips so the copy is cache-clean and a large
-// allocation cannot be quietly satisfied from PSRAM, whose DMA path on the S3
-// needs the oct-mode driver to be configured exactly right.
+// Internal DMA heap, not PSRAM: the S3's PSRAM DMA path needs oct-mode configured.
 constexpr int kBandH = 24;
 constexpr int kBandPixels = board::kWidth * kBandH;
 
-// Below this width a toggle drops its ON/OFF word: at three across a 320-px
-// panel a box is about 70 px, and the badge plus a label will not both fit, so
-// the label used to run under the badge. The green fill still carries the state.
+// Narrowest toggle that still fits an ON/OFF badge beside its label.
 constexpr int kCompactW = 104;
 
 constexpr int kGap = 8;
 constexpr int kStatusH = 38;
 
-// Footer strip reserved at the bottom for the clock. It is taken out of the row
-// stack, so a config with auto rows (height 0) gives the space back by itself:
-// the default config's two auto rows split the whole content area between them.
+// Reserved for the clock; auto rows share what is left.
 constexpr int kFooterH = 26;
 
-// Before 2020 the RTC is still at its 1970 default, i.e. SNTP has not set the
-// clock yet — draw nothing rather than a wrong time.
+// Before 2020 SNTP has not landed; draw no clock rather than 1970.
 constexpr time_t kClockValidAfter = 1600000000;
 
 uint16_t* s_fb = nullptr;  // band buffer
@@ -169,16 +132,13 @@ std::atomic<bool>* s_mqttUp = nullptr;
 // Layout + wiring, straight out of the JSON config.
 cfg::UiConfig s_cfg;
 
-// Largest font face whose rendering of every label in a row fits (indexed like
-// UiConfig::rowHeights), so all labels in a row are the same size.
+// Per row: the largest face every label in it fits, so the row matches.
 std::vector<const font::Face*> s_rowFace;
 
-// Set from the MQTT task when a state topic changed a button; the drawing loop
-// picks it up and repaints.
+// Set by the MQTT task when a button's state changed.
 std::atomic<bool> s_stateDirty{false};
 
-// Momentary buttons have no state of their own, so a registered tap is shown by
-// flashing the button briefly.
+// Momentary buttons have no state, so a press flashes the box instead.
 int s_flashIdx = -1;
 TickType_t s_flashUntil = 0;
 constexpr TickType_t kFlashMs = pdMS_TO_TICKS(350);
@@ -263,8 +223,7 @@ void drawTextAt(const font::Face& face, int x, int baseline, const char* s,
   }
 }
 
-// Same, but with `tracking` extra pixels between characters — used for the
-// device name, where loose spacing reads as a wordmark instead of a word.
+// Trailing `tracking` px between characters; used for the device name.
 void drawTextTracked(const font::Face& face, int x, int baseline, const char* s,
                      uint16_t color, int tracking) {
   for (; *s; s++) {
@@ -274,7 +233,7 @@ void drawTextTracked(const font::Face& face, int x, int baseline, const char* s,
 }
 
 int textWTracked(const font::Face& face, const std::string& s, int tracking) {
-  const int n = (int)s.size();
+  const int n = static_cast<int>(s.size());
   return textW(face, s.c_str()) + (n > 1 ? tracking * (n - 1) : 0);
 }
 
@@ -290,8 +249,7 @@ int centredBaseline(const font::Face& face, int y, int h) {
   return y + h / 2 + face.ascent - face.lineHeight / 2;
 }
 
-// Forgiving hit test: touches land a few pixels outside a box near the panel
-// edges once the ADC is mapped to pixels.
+// Touches land a few pixels outside a box near the panel edges.
 constexpr int kHitSlop = 4;
 
 bool inBox(int x, int y, int bx, int by, int bw, int bh) {
@@ -313,9 +271,7 @@ cJSON* walkPath(cJSON* root, const std::string& path) {
   return cur;
 }
 
-// Escape regex metacharacters so a state topic matches literally. mqttwrapper
-// dispatches on the first matching pattern and cannot unregister, so the UI
-// registers exactly one handler per distinct state topic.
+// mqttwrapper matches topics as regex, so a topic's dots have to be escaped.
 std::string regexEscape(const std::string& s) {
   static const char* special = R"(\.^$|()[]{}*+?)";
   std::string out;
@@ -326,9 +282,7 @@ std::string regexEscape(const std::string& s) {
   return out;
 }
 
-// A state topic carries JSON (mqttwrapper only dispatches JSON payloads). Every
-// button watching this topic is updated by comparing the value at its `path`
-// against the values it accepts as "on".
+// Updates every button watching `topic` from the value at its state path.
 esp_err_t onState(MqttClient*, const std::string& topic, const JsonWrapper& doc, void*) {
   cJSON* root = cJSON_Parse(doc.ToString().c_str());
   if (!root) return ESP_OK;
@@ -358,9 +312,7 @@ esp_err_t onState(MqttClient*, const std::string& topic, const JsonWrapper& doc,
   return ESP_OK;
 }
 
-// A tap publishes exactly the payload the configuration gives for that button —
-// a toggle sends `on` or `off` depending on what it believes the device is
-// doing, so a state that changed behind the panel's back can never invert it.
+// Publishes the config's payload; a toggle sends on/off from its last known state.
 void handleTap(int x, int y) {
   for (size_t i = 0; i < s_cfg.buttons.size(); i++) {
     auto& b = s_cfg.buttons[i];
@@ -368,13 +320,12 @@ void handleTap(int x, int y) {
 
     const bool toggle = b.isToggle();
     const std::string payload = toggle ? (b.isOn ? b.off : b.on) : b.press;
-    // Timestamped on both sides of the publish, so the delay between the finger
-    // and the outgoing packet can be told apart from the radio's own delay.
+    // Both timestamps go out, so finger-to-packet is separable from RF delay.
     const auto nowMs = [] { return esp_timer_get_time() / 1000; };
     if (s_mqtt && !s_tapTopic.empty()) {
       JsonWrapper mark;
       mark.AddItem("ev", std::string("tap"));
-      mark.AddItem("t", (int)(nowMs() & 0x7fffffff));
+      mark.AddItem("t", static_cast<int>(nowMs() & 0x7fffffff));
       mark.AddItem("label", b.label);
       s_mqtt->publish(s_tapTopic, mark.ToString());
     }
@@ -382,7 +333,7 @@ void handleTap(int x, int y) {
     if (s_mqtt && !s_tapTopic.empty()) {
       JsonWrapper mark;
       mark.AddItem("ev", std::string("sent"));
-      mark.AddItem("t", (int)(nowMs() & 0x7fffffff));
+      mark.AddItem("t", static_cast<int>(nowMs() & 0x7fffffff));
       s_mqtt->publish(s_tapTopic, mark.ToString());
     }
     ESP_LOGI(TAG, "tap '%s' -> %s %s", b.label.c_str(), b.topic.c_str(), payload.c_str());
@@ -390,7 +341,7 @@ void handleTap(int x, int y) {
     if (toggle) {
       b.isOn = !b.isOn;
     } else {
-      s_flashIdx = (int)i;
+      s_flashIdx = static_cast<int>(i);
       s_flashUntil = xTaskGetTickCount() + kFlashMs;
     }
     return;
@@ -405,9 +356,7 @@ void drawScene() {
 
   fill(rgb565(10, 11, 24));
 
-  // Status bar: device name on the left with a small accent bar, connection
-  // lights right-aligned. The coloured dot carries the state and the label
-  // stays neutral, so the bar reads as chrome instead of shouting.
+  // Status bar: name left, connection dots right.
   rect(0, 0, board::kWidth, kStatusH, rgb565(17, 19, 32));
   rect(0, 0, board::kWidth, 1, rgb565(40, 44, 70));           // top highlight
   rect(0, kStatusH - 1, board::kWidth, 1, rgb565(5, 6, 12));  // bottom rule
@@ -426,10 +375,7 @@ void drawScene() {
   disc(x - 7, statusBase - 4, 2, wUp ? ledOk : ledBad);
   statusLeft = x - 9;
 
-  // Ambient light, read by the camera: a dim sun and the percentage, left of the
-  // connection LEDs. It takes its width back off the title below. The reading is
-  // a percentage rather than lux because lux spans four orders of magnitude and
-  // nobody reads "412" across a bedroom at night.
+  // Ambient level left of the dots; a percentage, since lux reads as noise.
   const lightsensor::Reading ambient = lightsensor::last();
   if (ambient.valid) {
     char pct[8];
@@ -441,8 +387,7 @@ void drawScene() {
     statusLeft = sunX - 8;
   }
 
-  // The name sits one step below the button labels: tracked, muted, and never
-  // so wide that it runs under the LEDs.
+  // Tracked and muted, truncated so it never reaches the dots.
   const int accentX = kGap + 4;
   rect(accentX, (kStatusH - 16) / 2, 3, 16, rgb565(0, 150, 255));
 
@@ -463,26 +408,23 @@ void drawScene() {
   drawTextTracked(*tf, titleX, centredBaseline(*tf, 0, kStatusH), title.c_str(),
                   rgb565(198, 205, 228), kTracking);
 
-  // One box per configured button: filled when a toggle is on, and flashed
-  // briefly for a momentary press.
+  // Filled when a toggle is on; flashed briefly for a momentary press.
   for (size_t i = 0; i < s_cfg.buttons.size(); i++) {
     const auto& b = s_cfg.buttons[i];
-    const bool flash = ((int)i == s_flashIdx);
-    // A momentary button with state also lights: HEAT/COOL on the aircon row are
-    // latched selections that publish on press, not toggles, and they still have
-    // to show which one is active.
+    const bool flash = (static_cast<int>(i) == s_flashIdx);
+    // Latched selections (HEAT/COOL) publish on press but still light when on.
     const bool lit = b.hasState() && b.isOn && !b.showState;
     rect(b.x, b.y, b.w, b.h, lit ? rgb565(0, 130, 60) : rgb565(28, 30, 50));
     frame(b.x, b.y, b.w, b.h, (lit || flash) ? ok : rgb565(90, 92, 120));
 
     // Labels in a row share one face (chosen in layout()) so they line up.
-    const font::Face& face = (b.row >= 0 && b.row < (int)s_rowFace.size())
+    const font::Face& face = (b.row >= 0 && b.row < static_cast<int>(s_rowFace.size()))
                                  ? *s_rowFace[b.row]
                                  : font::big;
     const int baseline = centredBaseline(face, b.y, b.h);
 
     if (b.showState) {
-      // A readout: the live value is the whole point, so it takes the box.
+      // Readout: the live value replaces the label.
       const char* text = b.stateText.empty() ? "--" : b.stateText.c_str();
       const int w = textW(font::mid, text);
       drawTextAt(font::mid, b.x + (b.w - w) / 2, centredBaseline(font::mid, b.y, b.h),
@@ -500,8 +442,7 @@ void drawScene() {
     }
   }
 
-  // Aiming preview: the camera's own view as a grey mosaic over the buttons. It
-  // is a diagnostic, so it covers the controls rather than fitting around them.
+  // Aiming preview: the camera's view as a grey mosaic over the controls.
   if (lightsensor::previewActive()) {
     constexpr int kCell = 3;
     constexpr int kPad = 6;
@@ -528,9 +469,7 @@ void drawScene() {
     }
   }
 
-  // Footer: the clock, centred and quiet — it is a reference, not something to
-  // read across the room, so it uses the same face as the ON/OFF state and no
-  // seconds. Blank until SNTP has set the time (see startClock() in main.cpp).
+  // Clock, small and centred; blank until SNTP has set the time.
   const time_t now = time(nullptr);
   if (now > kClockValidAfter) {
     struct tm stamp {};
@@ -543,12 +482,12 @@ void drawScene() {
   }
 }
 
-// Pushes the whole scene to the panel one horizontal band at a time.
-// Least squares fit of raw -> screen over the four corners. Two 3-unknown systems
-// sharing one normal-equation matrix, solved by Gaussian elimination with partial
-// pivoting; a degenerate layout (three presses in a line) fails the pivot test and
-// is rejected rather than stored.
-bool solve3(double m[3][3], double v[3], double out[3]) {
+using Vec3 = std::array<double, 3>;
+using Point = std::array<int, 2>;
+using Corners = std::array<Point, 4>;
+
+// Gaussian elimination with partial pivoting; nullopt when the system is singular.
+std::optional<Vec3> solve3(const std::array<Vec3, 3>& m, const Vec3& v) {
   double a[3][4];
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) a[i][j] = m[i][j];
@@ -558,7 +497,7 @@ bool solve3(double m[3][3], double v[3], double out[3]) {
     int piv = c;
     for (int r = c + 1; r < 3; r++)
       if (std::fabs(a[r][c]) > std::fabs(a[piv][c])) piv = r;
-    if (std::fabs(a[piv][c]) < 1e-9) return false;
+    if (std::fabs(a[piv][c]) < 1e-9) return std::nullopt;
     if (piv != c)
       for (int k = 0; k < 4; k++) std::swap(a[c][k], a[piv][k]);
     for (int r = 0; r < 3; r++) {
@@ -567,51 +506,50 @@ bool solve3(double m[3][3], double v[3], double out[3]) {
       for (int k = c; k < 4; k++) a[r][k] -= f * a[c][k];
     }
   }
+  Vec3 out{};
   for (int i = 0; i < 3; i++) out[i] = a[i][3] / a[i][i];
-  return true;
+  return out;
 }
 
-bool fitAffine(const int raw[4][2], const int scr[4][2], Affine* out) {
-  double S[3][3] = {}, bx[3] = {}, by[3] = {};
+// Least squares over four corners; nullopt when they are degenerate.
+std::optional<Affine> fitAffine(const Corners& raw, const Corners& scr) {
+  std::array<Vec3, 3> S{};
+  Vec3 bx{}, by{};
   for (int i = 0; i < 4; i++) {
-    const double r[3] = {static_cast<double>(raw[i][0]), static_cast<double>(raw[i][1]), 1.0};
+    const Vec3 r{static_cast<double>(raw[i][0]), static_cast<double>(raw[i][1]), 1.0};
     for (int a = 0; a < 3; a++) {
       for (int b = 0; b < 3; b++) S[a][b] += r[a] * r[b];
       bx[a] += r[a] * scr[i][0];
       by[a] += r[a] * scr[i][1];
     }
   }
-  double ax[3], ay[3];
-  if (!solve3(S, bx, ax) || !solve3(S, by, ay)) return false;
-  Affine c{};
-  c.a = ax[0]; c.b = ax[1]; c.c = ax[2];
-  c.d = ay[0]; c.e = ay[1]; c.f = ay[2];
-  if (std::fabs(c.a * c.e - c.b * c.d) < 1e-6f) return false;  // collapsed
-  c.valid = true;
-  *out = c;
-  return true;
+  const auto ax = solve3(S, bx);
+  const auto ay = solve3(S, by);
+  if (!ax || !ay) return std::nullopt;
+  const Affine c{static_cast<float>((*ax)[0]), static_cast<float>((*ax)[1]),
+                 static_cast<float>((*ax)[2]), static_cast<float>((*ay)[0]),
+                 static_cast<float>((*ay)[1]), static_cast<float>((*ay)[2]), true};
+  if (std::fabs(c.a * c.e - c.b * c.d) < 1e-6f) return std::nullopt;  // collapsed
+  return c;
 }
 
 // --- Calibration page ---------------------------------------------------------
-enum CalState { kCalOff, kCalActive, kCalDone, kCalFailed };
-CalState s_calState = kCalOff;
+enum class CalState { off, active, done, failed };
+CalState s_calState = CalState::off;
 int s_calPoint = 0;
-int s_calRaw[4][2] = {};
-TickType_t s_holdUntil = 0;
+Corners s_calRaw{};
 
-void calTarget(int i, int* x, int* y) {
+Point calTarget(int i) {
   const int w = board::kWidth, h = board::kHeight;
-  *x = (i == 0 || i == 3) ? w / 8 : w * 7 / 8;
-  *y = (i < 2) ? h / 8 : h * 7 / 8;
+  return {(i == 0 || i == 3) ? w / 8 : w * 7 / 8, (i < 2) ? h / 8 : h * 7 / 8};
 }
 
 void drawCalPage() {
   fill(rgb565(8, 9, 14));
   const int w = board::kWidth, h = board::kHeight;
 
-  if (s_calState == kCalActive) {
-    int tx, ty;
-    calTarget(s_calPoint, &tx, &ty);
+  if (s_calState == CalState::active) {
+    const auto [tx, ty] = calTarget(s_calPoint);
     rect(tx - 44, ty - 1, 89, 3, rgb565(90, 200, 255));
     rect(tx - 1, ty - 44, 3, 89, rgb565(90, 200, 255));
     disc(tx, ty, 7, rgb565(255, 90, 90));
@@ -625,11 +563,11 @@ void drawCalPage() {
     return;
   }
 
-  const char* big = (s_calState == kCalDone) ? "Calibrated" : "Calibration failed";
-  const char* sub = (s_calState == kCalDone) ? "press BOOT to return"
+  const char* big = (s_calState == CalState::done) ? "Calibrated" : "Calibration failed";
+  const char* sub = (s_calState == CalState::done) ? "press BOOT to return"
                                              : "press BOOT to try again";
   drawTextAt(font::big, (w - textW(font::big, big)) / 2, h / 2 - 20, big,
-             (s_calState == kCalDone) ? rgb565(90, 220, 120) : rgb565(255, 120, 120));
+             (s_calState == CalState::done) ? rgb565(90, 220, 120) : rgb565(255, 120, 120));
   drawTextAt(font::small, (w - textW(font::small, sub)) / 2, h / 2 + 20, sub,
              rgb565(150, 155, 175));
 }
@@ -644,7 +582,7 @@ void renderCal() {
 }
 
 void beginCalibration() {
-  s_calState = kCalActive;
+  s_calState = CalState::active;
   s_calPoint = 0;
   ESP_LOGW(TAG, "touch calibration started");
   renderCal();
@@ -662,15 +600,15 @@ void calibrationPress(uint16_t rawX, uint16_t rawY) {
     return;
   }
 
-  int scr[4][2] = {};
-  for (int i = 0; i < 4; i++) calTarget(i, &scr[i][0], &scr[i][1]);
-  Affine fitted{};
-  if (fitAffine(s_calRaw, scr, &fitted) && saveCal(fitted)) {
-    s_cal = fitted;
-    s_calState = kCalDone;
+  Corners scr{};
+  for (int i = 0; i < 4; i++) scr[i] = calTarget(i);
+  const auto fitted = fitAffine(s_calRaw, scr);
+  if (fitted && saveCal(*fitted)) {
+    s_cal = *fitted;
+    s_calState = CalState::done;
     ESP_LOGI(TAG, "touch calibration saved");
   } else {
-    s_calState = kCalFailed;
+    s_calState = CalState::failed;
     ESP_LOGE(TAG, "touch calibration rejected");
   }
   renderCal();
@@ -685,15 +623,10 @@ void render() {
   }
 }
 
-// Smallest row the automatic share will hand out before every row is scaled
-// down instead.
+// Smallest row an automatic share may hand out before everything is scaled.
 constexpr int kMinRowH = 16;
 
-// Fit the configured row heights into `usable` px. Auto rows (height 0) share
-// whatever the fixed rows leave over; if the fixed rows alone overflow, every
-// row is scaled down instead. Without this a config authored for a taller
-// screen — an NVS copy from before the panel was rotated, say — would stack its
-// rows under the footer, where they can be neither read nor tapped.
+// Fits row heights into `usable`; auto rows share the remainder.
 void fitRows(std::vector<int>& heights, int usable) {
   int fixed = 0, autos = 0;
   for (int h : heights) {
@@ -707,9 +640,7 @@ void fitRows(std::vector<int>& heights, int usable) {
     return;
   }
   if (autos == 0 && spare >= 0) return;  // fixed rows already fit
-  // Not enough room, even for the minimum: scale every row by the same factor.
-  // Rows end up small, but a row drawn below the footer can never be tapped at
-  // all, so fitting badly beats not fitting.
+  // Too small even for the minimum: scaling beats a row under the footer.
   const int want = fixed + autos * kMinRowH;
   ESP_LOGW(TAG, "row heights scaled to fit %d px (config asks for %d)", usable, want);
   for (int& h : heights) {
@@ -721,7 +652,7 @@ void fitRows(std::vector<int>& heights, int usable) {
 
 // Stacks the configured rows and splits each one into equal-width buttons.
 void layout() {
-  const int rows = (int)s_cfg.rowHeights.size();
+  const int rows = static_cast<int>(s_cfg.rowHeights.size());
   s_rowFace.assign(s_cfg.rowHeights.size(), &font::big);
   const int top = kStatusH + kGap;
   const int bottom = board::kHeight - kGap - kFooterH;
@@ -736,7 +667,7 @@ void layout() {
     for (size_t i = 0; i < s_cfg.buttons.size(); i++)
       if (s_cfg.buttons[i].row == r) inRow.push_back(i);
 
-    const int n = (int)inRow.size();
+    const int n = static_cast<int>(inRow.size());
     if (n > 0) {
       const int w = (board::kWidth - 2 * kGap - (n - 1) * kGap) / n;
       for (int k = 0; k < n; k++) {
@@ -747,9 +678,7 @@ void layout() {
         b.h = h;
       }
 
-      // Labels in a row share one face: the largest that every label in the
-      // row fits, so a long label shrinks its neighbours instead of looking
-      // mismatched.
+      // Largest face that every label in the row fits.
       int avail = w;
       for (size_t idx : inRow) {
         const auto& b = s_cfg.buttons[idx];
@@ -782,7 +711,7 @@ void registerStateHandlers() {
     done.push_back(b.stateTopic);
     s_mqtt->registerHandler(b.stateTopic, std::regex(regexEscape(b.stateTopic)), onState, nullptr);
   }
-  ESP_LOGI(TAG, "watching %u state topic(s)", (unsigned)done.size());
+  ESP_LOGI(TAG, "watching %u state topic(s)", static_cast<unsigned>(done.size()));
 }
 
 }  // namespace
@@ -798,8 +727,7 @@ void init(const cfg::UiConfig& config, MqttClient* mqtt,
 
   loadCal();
 
-  // BOOT (GPIO 0) is the only button on the board that is not on the glass, so it
-  // is the natural way into calibration without adding UI.
+  // BOOT is the only control that is not on the glass, so it starts calibration.
   gpio_config_t boot = {};
   boot.pin_bit_mask = 1ULL << board::kBootButton;
   boot.mode = GPIO_MODE_INPUT;
@@ -817,7 +745,7 @@ void init(const cfg::UiConfig& config, MqttClient* mqtt,
 void run() {
   s_fb = static_cast<uint16_t*>(heap_caps_malloc(kBandPixels * sizeof(uint16_t), MALLOC_CAP_DMA));
   if (!s_fb) {
-    ESP_LOGE(TAG, "band buffer alloc failed (%d bytes)", kBandPixels * (int)sizeof(uint16_t));
+    ESP_LOGE(TAG, "band buffer alloc failed (%d bytes)", kBandPixels * static_cast<int>(sizeof(uint16_t)));
     return;
   }
 
@@ -827,39 +755,38 @@ void run() {
   bool wasBoot = false;
   bool wasWifi = false, wasMqtt = false;
   long lastMinute = -1;  // footer clock, -1 = not synced yet
-  const TickType_t pollTicks = pdMS_TO_TICKS((uint32_t)s_cfg.pollSeconds * 1000);
+  const TickType_t pollTicks = pdMS_TO_TICKS(static_cast<uint32_t>(s_cfg.pollSeconds) * 1000);
 
   while (true) {
-    uint16_t rawX = 0, rawY = 0, strength = 0;
-    const bool pressed = display::readTouch(&rawX, &rawY, &strength);
+    const auto touch = display::readTouch();
+    const bool pressed = touch.has_value();
+    const uint16_t rawX = touch ? touch->x : 0;
+    const uint16_t rawY = touch ? touch->y : 0;
+    const uint16_t strength = touch ? touch->pressure : 0;
 
-    int px = 0, py = 0;
-    touchToScreen(rawX, rawY, &px, &py);
+    const auto [x, y] = touchToScreen(rawX, rawY);
 
-    const int x = px, y = py;
-
-    // BOOT enters calibration from the normal UI, and leaves it afterwards. It is
-    // debounced by requiring a release between presses.
+    // Enter or leave calibration; a release is required between presses.
     const bool bootDown = gpio_get_level(board::kBootButton) == 0;
     if (bootDown && !wasBoot) {
-      if (s_calState == kCalOff) {
+      if (s_calState == CalState::off) {
         beginCalibration();
-      } else if (s_calState != kCalActive) {
-        s_calState = kCalOff;  // back to the panel
+      } else if (s_calState != CalState::active) {
+        s_calState = CalState::off;  // back to the panel
         dirty = true;
       } else {
         ESP_LOGW(TAG, "touch calibration abandoned");
-        s_calState = kCalOff;
+        s_calState = CalState::off;
         dirty = true;
       }
     }
     wasBoot = bootDown;
 
     if (pressed && !wasPressed) {
-      if (s_calState == kCalActive) {
+      if (s_calState == CalState::active) {
         calibrationPress(rawX, rawY);
-      } else if (s_calState == kCalOff) {
-        ESP_LOGI(TAG, "tap raw=(%u,%u) -> screen=(%d,%d) s=%u", rawX, rawY, x, y, (unsigned)strength);
+      } else if (s_calState == CalState::off) {
+        ESP_LOGI(TAG, "tap raw=(%u,%u) -> screen=(%d,%d) s=%u", rawX, rawY, x, y, static_cast<unsigned>(strength));
         handleTap(x, y);
         dirty = true;
       }
@@ -867,7 +794,7 @@ void run() {
     wasPressed = pressed;
 
     // Clear a momentary button's highlight once it has been shown long enough.
-    if (s_flashIdx >= 0 && (int32_t)(xTaskGetTickCount() - s_flashUntil) >= 0) {
+    if (s_flashIdx >= 0 && static_cast<int32_t>(xTaskGetTickCount() - s_flashUntil) >= 0) {
       s_flashIdx = -1;
       dirty = true;
     }
@@ -885,9 +812,7 @@ void run() {
       dirty = true;
     }
 
-    // Re-send every configured query just after connecting and then every
-    // poll_s seconds, so a state change missed while the link was down repairs
-    // itself without any per-device code.
+    // Re-send queries on connect and every poll_s, to repair missed state.
     if (mqttJustUp) s_queryNow = true;
     const bool pollDue = pollTicks > 0 && (xTaskGetTickCount() - s_lastQuery) >= pollTicks;
     if (s_queryNow || pollDue) {
@@ -899,9 +824,7 @@ void run() {
       }
     }
 
-    // The footer clock only changes on the minute, so repaint on the tick
-    // rather than holding a timer — and once more when SNTP first lands, which
-    // is the -1 -> real-minute transition.
+    // Repaint on the minute, and once when SNTP first lands.
     const time_t now = time(nullptr);
     const long minute = now > kClockValidAfter ? static_cast<long>(now / 60) : -1;
     if (minute != lastMinute) {
@@ -911,8 +834,7 @@ void run() {
 
     if (s_stateDirty.exchange(false)) dirty = true;
 
-    // A new preview frame is a reason to repaint, and so is the moment the
-    // preview expires.
+    // Repaint on a new preview frame, and when the preview expires.
     static uint32_t seenSeq = 0;
     uint8_t scratch[lightsensor::kPreviewW * lightsensor::kPreviewH];
     if (lightsensor::previewFrame(scratch, &seenSeq) && seenSeq != previewSeq) {
@@ -920,8 +842,7 @@ void run() {
       dirty = true;
     }
 
-    // Repaint when the ambient reading moves, so the status figure tracks it
-    // without a timer of its own.
+    // Repaint when the ambient reading changes.
     static int lastAmbient = -1;
     const int ambientNow = lightsensor::last().valid ? lightsensor::last().level : -1;
     if (ambientNow != lastAmbient) {
@@ -929,10 +850,9 @@ void run() {
       dirty = true;
     }
 
-    // Render only when something actually changed. No periodic redraw — the
-    // screen stays still otherwise.
+    // No periodic redraw: only when something changed.
     if (dirty) {
-      if (s_calState == kCalOff) render(); else renderCal();
+      if (s_calState == CalState::off) render(); else renderCal();
       dirty = false;
     }
 
@@ -940,16 +860,10 @@ void run() {
   }
 }
 
-// The fitted map lives in NVS on this one unit, and a chip erase takes it with
-// it, so it is worth being able to read back out.
-bool calibration(float out[6]) {
+// Reads back the fitted map; NVS holds the only other copy.
+bool calibration(TouchMap& out) {
   if (!s_cal.valid) return false;
-  out[0] = s_cal.a;
-  out[1] = s_cal.b;
-  out[2] = s_cal.c;
-  out[3] = s_cal.d;
-  out[4] = s_cal.e;
-  out[5] = s_cal.f;
+  out = {s_cal.a, s_cal.b, s_cal.c, s_cal.d, s_cal.e, s_cal.f};
   return true;
 }
 

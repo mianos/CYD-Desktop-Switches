@@ -75,35 +75,25 @@ void PanelWebServer::populate_healthz_fields(WebContext*, JsonWrapper& json) {
     json.AddItem("version",   std::string(desc->version));
     json.AddItem("partition", std::string(running->label));
     json.AddItem("heap_free", static_cast<int>(esp_get_free_heap_size()));
-    // Anything earlier than 2020-09 means SNTP has not landed yet and the
-    // "time" field is still the 1970 default.
+    // False until SNTP lands; before that the clock is the 1970 default.
     json.AddItem("clock_set", static_cast<bool>(time(nullptr) > 1600000000));
-    // Where the panel is and what it drives. "mqtt" is true once the client has
-    // connected since boot (mqttwrapper exposes no live state), and "buttons"
-    // lists the topics a tap publishes to — the quickest way to spot a panel
-    // still running the placeholder config, or configured for another broker.
+    // "mqtt" latches on first connect; "buttons" is what a tap publishes to.
     json.AddItem("wifi",   static_cast<bool>(m_wifiUp && m_wifiUp->load()));
     json.AddItem("mqtt",   static_cast<bool>(m_mqttUp && m_mqttUp->load()));
     json.AddItem("broker", m_broker);
     json.AddItem("sensor", m_sensor);
     json.AddItem("config_topic", "cmnd/" + m_sensor + "/config");
     json.AddItem("buttons", m_buttons);
-    // Which touch map is in force. The fitted one exists only in NVS, and a
-    // chip erase loses a calibration that took four careful presses to make, so
-    // these six numbers are how it comes back: they are the whole blob minus its
-    // magic. "board" means the header's measured ranges are still doing the work.
-    float cal[6] = {};
+    // NVS holds the only copy of a fitted map, so it is reported for backup.
+    ui::TouchMap cal{};
     const bool fitted = ui::calibration(cal);
     json.AddItem("touch_cal", std::string(fitted ? "fitted" : "board"));
-    if (fitted) {
-        for (int i = 0; i < 6; i++)
+    if (fitted)
+        for (size_t i = 0; i < cal.size(); i++)
             json.AddItem(std::string("cal_") + "abcdef"[i], cal[i]);
-    }
 }
 
-// POST /firmware — raw .bin body. Streams into the inactive OTA slot, sets it as
-// the next boot partition, then reboots.
-// Deploy: curl -H 'Expect:' --data-binary @build/bedroom_panel.bin http://<ip>/firmware
+// POST /firmware: raw .bin into the inactive slot, then reboot.
 esp_err_t PanelWebServer::firmware_post_handler(httpd_req_t* req) {
     if (req->content_len <= 0) return sendJsonError(req, 400, "Content-Length required");
 
@@ -119,8 +109,7 @@ esp_err_t PanelWebServer::firmware_post_handler(httpd_req_t* req) {
     esp_err_t err = esp_ota_begin(target, OTA_WITH_SEQUENTIAL_WRITES, &handle);
     if (err != ESP_OK) return sendJsonError(req, 500, esp_err_to_name(err));
 
-    // Sized to the smallest TCP window: the download is a straight copy into
-    // flash, so a small buffer costs one recv() per 1 KB and no extra RAM.
+    // 1 KB: the body goes straight into flash, so a small buffer costs nothing.
     char buf[1024];
     int remaining = req->content_len;
     int written = 0;

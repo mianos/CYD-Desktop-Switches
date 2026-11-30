@@ -1,14 +1,4 @@
-// bedroom panel — Waveshare ESP32-S3-Touch-LCD-2 bedside control surface.
-//
-// The panel is generic: what it shows and what it publishes comes from a JSON
-// config (main/default_config.json, or a copy replaced at runtime over
-// cmnd/<name>/config and cached in NVS) — see Config.h for the schema.
-//
-// Wi-Fi: ESP-Touch v2 provisioning on first boot (mianesp wifimanager).
-// Settings: broker + device name + backlight in NVS (mianesp settingsbase),
-//           editable at runtime via cmnd/<name>/settings.
-// OTA: push (POST /firmware) or pull (cmnd/<name>/ota {"url": ...}) — pull is
-//      what esp-builder uses, see README.md.
+// Bedside control panel: UI from JSON, credentials and config in NVS.
 
 #include <atomic>
 #include <cstdlib>
@@ -51,20 +41,12 @@ const char* TAG = "bedroom";
 std::atomic<bool> s_wifiUp{false};
 std::atomic<bool> s_mqttUp{false};
 
-// Given by onIpEvent once the station has an address. The OTA rollback check
-// waits on it (otaVerifyTask), so an image that boots but never gets on the
-// network is rolled back instead of stranding an unreachable panel.
+// Set once the station has an address; the OTA rollback check waits on it.
 SemaphoreHandle_t s_got_ip = nullptr;
 
 void startClock();  // defined below, but the first IP starts it
 
-// Registered for IP events by WiFiManager; drives the UI's Wi-Fi indicator.
-//
-// SNTP is started here rather than at boot on purpose. On the provisioning boot
-// ESP-Touch has the radio in sniffer mode and the SNTP client starts against no
-// netif and stays stalled — observed once, as a panel with a working network and
-// a 1970 clock that never corrected itself. Waiting for the first IP costs
-// nothing and removes the ordering question entirely.
+// SNTP starts on the first IP: during ESP-Touch the netif is absent and it stalls.
 void onIpEvent(void*, esp_event_base_t base, int32_t id, void*) {
   static bool clockStarted = false;
   if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
@@ -79,8 +61,7 @@ void onIpEvent(void*, esp_event_base_t base, int32_t id, void*) {
 }
 
 
-// Tracks MQTT connection state for the status bar (mqttwrapper doesn't expose
-// it, so we wait on its blocking wait_for_connection()).
+// MQTT state for the status bar; mqttwrapper exposes none.
 void mqttMonitorTask(void* arg) {
   auto* mqtt = static_cast<MqttClient*>(arg);
   while (true) {
@@ -91,12 +72,7 @@ void mqttMonitorTask(void* arg) {
 }
 
 // --- OTA rollback verification ---------------------------------------------
-//
-// A freshly-OTA'd image boots PENDING_VERIFY: on the next reset the bootloader
-// rolls it back unless the running app declares itself good. We declare it good
-// only once the panel is back on the network, so an image that boots but cannot
-// reach Wi-Fi is rolled back instead of stranding an unreachable panel. A wired
-// first flash leaves the state UNDEFINED, so bench boots never touch this.
+// PENDING_VERIFY is only confirmed once the panel has an IP.
 constexpr int kOtaVerifyTimeoutMs = 120000;
 
 void otaVerifyTask(void*) {
@@ -120,16 +96,7 @@ void otaVerifyTask(void*) {
 }
 
 // --- Wall clock -------------------------------------------------------------
-//
-// Nothing on the glass shows the time, but /healthz and the log lines do, and a
-// panel stuck at 1970 makes both useless for correlating with other devices.
-// SNTP is started once at boot and keeps retrying until Wi-Fi and DNS are up,
-// so there is no ordering to get wrong and nothing to restart when the link
-// comes and goes.
-//
-// The image carries no tzdata, only POSIX TZ strings, so the zone is the one
-// line below: AEST/AEDT with the NSW DST rules (first Sunday in October to the
-// first Sunday in April). Change it for another site; "UTC0" also works.
+// POSIX TZ: AEST/AEDT, NSW rules; the image carries no tzdata.
 constexpr char kTimeZone[] = "AEST-10AEDT,M10.1.0,M4.1.0/3";
 
 void onTimeSynced(struct timeval*) {
@@ -151,23 +118,7 @@ void startClock() {
 }
 
 // --- Hostname hygiene -------------------------------------------------------
-//
-// The panel's name is also its Wi-Fi hostname, and both ends of that link are
-// stricter than they look:
-//
-//   * esp_netif_set_hostname() refuses anything over ESP_NETIF_HOSTNAME_MAX_SIZE
-//     (32), and wifimanager calls it through ESP_ERROR_CHECK — so a 33-character
-//     name is an abort during boot, not a cosmetic problem. sensor_name arrives
-//     on cmnd/<name>/settings and is persisted before it is used, so one MQTT
-//     message could leave a panel that reboots forever with nothing listening to
-//     undo it.
-//   * The DHCP request carries the hostname twice (option 12 and ESP-IDF's
-//     vendor-class-identifier hook, which falls back to it) plus the client id,
-//     so the option area needs 41 + 2*strlen(hostname) bytes. The 69-byte
-//     default fits only 14 characters; a longer name associates and then never
-//     gets a lease, which this panel answers by wiping the Wi-Fi credentials
-//     after 30 minutes (wifiWatchdogTask). sdkconfig.defaults raises the option
-//     area to 128 bytes so the 32-character cap below is comfortably inside it.
+// 32 chars max: esp_netif_set_hostname aborts, and DHCP needs 2x the name.
 constexpr size_t kMaxHostname = 32;
 
 std::string clampedHostname(std::string name) {
@@ -190,20 +141,16 @@ void applyAutoBrightness();
 esp_err_t handleSettings(MqttClient*, const std::string&, const JsonWrapper& doc, void* ctx) {
   auto* settings = static_cast<Settings*>(ctx);
   settings->loadFromJson(doc);
-  // Persisted before the restart that a rename implies, so the stored value can
-  // never be one that the next boot cannot apply.
+  // Persisted before the restart, so a failed rename is recoverable.
   settings->sensorName = clampedHostname(settings->sensorName);
   settings->save();
   settings->log();
-  // Brightness is applied here rather than waiting for the next camera frame,
-  // so a change is visible while the sender is still looking at the panel.
+  // Applied now, so the change is visible while the sender is still looking.
   applyAutoBrightness();
   return ESP_OK;
 }
 
-// Backlight, with a deadband. The camera's figure wanders by a percent or two
-// between frames even with the room unchanged, and following that exactly makes
-// the glass shimmer. Three points is below the step anyone notices.
+// 3-point deadband: below what anyone notices, above the frame-to-frame wander.
 int s_appliedBrightness = -1;
 
 void applyAutoBrightness() {
@@ -222,9 +169,7 @@ void applyAutoBrightness() {
     }
 }
 
-// cmnd/<name>/ota {"url": "http://esp-builder/fw/bedroom_panel.bin"} — pull a
-// new image. The build host runs the server; the panel fetches, verifies and
-// reboots into it, and the rollback check below still applies.
+// cmnd/<name>/ota {"url": ...}: pull an image; rollback still applies.
 esp_err_t publishOtaProgress(MqttClient* mqtt, Settings* settings, int percent) {
   if (!mqtt || !settings) return ESP_OK;
   JsonWrapper doc;
@@ -233,8 +178,7 @@ esp_err_t publishOtaProgress(MqttClient* mqtt, Settings* settings, int percent) 
   return ESP_OK;
 }
 
-// cmnd/<name>/cam {"on":1,"seconds":30} — show the camera's view for a while so
-// it can be aimed. Purely a diagnostic.
+// cmnd/<name>/cam {"on":1,"seconds":30}: aim the camera. Diagnostic only.
 esp_err_t handleCam(MqttClient*, const std::string&, const JsonWrapper& doc, void*) {
   bool on = true;
   int seconds = 30;
@@ -261,8 +205,7 @@ esp_err_t handleOta(MqttClient* mqtt, const std::string&, const JsonWrapper& doc
   ack.AddItem("url", url);
   if (mqtt && g_settings) mqtt->publish("stat/" + g_settings->sensorName + "/OTA", ack.ToString());
 
-  // Heap-allocated: the updater task outlives this handler and reboots on
-  // success. The progress closure holds the singleton client and settings.
+  // Heap: the updater task outlives this handler and reboots.
   auto* updater = new OTAUpdater(url, [mqtt](int percent) {
     publishOtaProgress(mqtt, g_settings, percent);
   });
@@ -270,18 +213,13 @@ esp_err_t handleOta(MqttClient* mqtt, const std::string&, const JsonWrapper& doc
   return ESP_OK;
 }
 
-// --- UI config: the panel's behaviour as data -------------------------------
-//
-// The JSON config describes every button (label, topic, payloads, layout) and
-// is what makes this firmware device-agnostic. It lives in NVS under "uicfg"
-// and falls back to the copy embedded at build time (main/default_config.json).
+// --- UI config: behaviour as data -------------------------------------------
+// JSON in NVS under "uicfg", falling back to the embedded default.
 
 constexpr char kUiConfigKey[] = "uicfg";
 
 
-// Restart after a short delay so the ack has time to leave the broker. A clean
-// boot is the only honest way to apply a new config: mqttwrapper cannot
-// unregister a handler, so the old state subscriptions would linger.
+// Restart after the ack: a clean boot is the only way to drop old subscriptions.
 void restartTask(void*) {
   vTaskDelay(pdMS_TO_TICKS(1000));
   esp_restart();
@@ -296,8 +234,7 @@ void publishConfigAck(bool ok, const std::string& detail) {
   g_mqtt->publish("stat/" + g_settings->sensorName + "/CONFIG", ack.ToString());
 }
 
-// cmnd/<name>/config — validate, persist, ack, restart. {"reset":true} drops the
-// stored copy so the next boot uses the firmware default again.
+// cmnd/<name>/config: validate, persist, ack, restart. {"reset":true} drops it.
 esp_err_t handleUiConfig(MqttClient*, const std::string&, const JsonWrapper& doc, void*) {
   bool reset = false;
   doc.GetField("reset", reset);
@@ -330,9 +267,7 @@ esp_err_t handleUiConfig(MqttClient*, const std::string&, const JsonWrapper& doc
   return ESP_OK;
 }
 
-// The config to boot with: the NVS copy if it is still valid, else the built-in
-// default. A rejected NVS copy is logged and ignored, so a bad update cannot
-// brick the panel — the firmware default always works.
+// NVS copy if valid, else the embedded default; a bad copy is only logged.
 cfg::UiConfig loadUiConfig(NvsStorageManager& nvs, const std::string& fallbackTitle) {
   cfg::UiConfig parsed;
   std::string err, raw;
@@ -352,9 +287,7 @@ cfg::UiConfig loadUiConfig(NvsStorageManager& nvs, const std::string& fallbackTi
   return parsed;
 }
 
-// "DESK->cmnd/zigbridge/ZbSend, LIGHT->cmnd/light/POWER" — the whole
-// publish surface in one line, so /healthz shows at a glance whether the panel
-// is aimed at real devices or at the built-in placeholders.
+// The whole publish surface in one line, for /healthz.
 std::string describeConfig(const cfg::UiConfig& config) {
   std::string out;
   for (const auto& b : config.buttons) {
@@ -364,10 +297,7 @@ std::string describeConfig(const cfg::UiConfig& config) {
   return out;
 }
 
-// Self-heal stale Wi-Fi credentials. If the device believes it is provisioned but
-// never obtains an IP, wipe the record and restart into ESP-Touch so it can be set
-// up again. Deliberately patient: a router that is rebooting (or an outage that
-// outlasts a few minutes) must not cost us the credentials.
+// Provisioned but no IP: wipe and re-provision, after 30 minutes.
 void wifiWatchdogTask(void* arg) {
   auto* wifi = static_cast<WiFiManager*>(arg);
   constexpr int kMinutes = 30;
@@ -390,14 +320,11 @@ void wifiWatchdogTask(void* arg) {
   vTaskDelete(nullptr);
 }
 
-// Captured in app_main before WiFiManager starts, because its ESP-Touch fallback
-// blanks the stored config that esp_wifi_get_config() would otherwise return.
+  // Taken before WiFiManager's ESP-Touch fallback can clear the record.
 wifi_config_t g_creds = {};
 std::atomic<bool> g_haveCreds{false};
 
-// Read the credentials the Wi-Fi driver keeps in NVS ("nvs.net80211"). Each is a
-// small header followed by the raw bytes (36 = u32 length + 32-byte SSID, 65 =
-// u8 length + 64-byte password).
+// nvs.net80211: a length header then raw bytes (36 = SSID, 65 = password).
 bool readNvsBlob(nvs_handle_t handle, const char* key, uint8_t* out, size_t cap) {
   size_t len = 0;
   if (nvs_get_blob(handle, key, nullptr, &len) != ESP_OK) return false;
@@ -428,13 +355,7 @@ bool loadStoredWifiCreds(wifi_config_t& cfg) {
   return cfg.sta.ssid[0] != '\0';
 }
 
-// Provisioning without a phone. ESP-Touch needs a phone on the 2.4 GHz network,
-// but the panel is on a USB port on the builder or the Mac whenever it is being
-// worked on, so after an NVS wipe the console is the shorter path: send the SSID
-// and the password as two lines and let wifiBootstrapTask take it from there. It
-// always offers, and overwrites a stored pair if one is sent, which is the fix
-// for a bad ESP-Touch capture. It fills the same g_creds the stored-credential
-// path uses, so the reconnect loop takes over afterwards.
+// Serial provisioning: SSID then password on the console; overwrites a stored pair.
 void serialProvisionTask(void*) {
   char line[2][96] = {};
   ESP_LOGW(TAG, "unprovisioned: send <ssid> then <password> here, or use ESP-Touch");
@@ -455,16 +376,8 @@ void serialProvisionTask(void*) {
   strncpy(reinterpret_cast<char*>(cfg.sta.password), line[1], sizeof cfg.sta.password - 1);
   cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
 
-  // The driver refuses set_config while it is associating, and the bootstrap task
-  // re-issues esp_wifi_connect() every couple of seconds, so it would win the race
-  // on its own. Clear g_haveCreds first to park that loop, then retry the swap:
-  // until the old association is really down, set_config keeps coming back
-  // ESP_ERR_WIFI_STATE.
-  // The driver refuses set_config while it is associating and the state survives
-  // a plain disconnect, so stop the radio outright: from WIFI_STATE__INIT the
-  // config is accepted again. netifs and the app's handlers survive a stop/start,
-  // and g_haveCreds stays false across the swap so the reconnect loop cannot
-  // re-enter "connecting" behind us.
+  // set_config is refused while associating; from WIFI_STATE__INIT it is accepted,
+  // and the netif and handlers survive a stop/start.
   g_haveCreds.store(false);
   esp_err_t err = ESP_ERR_WIFI_STATE;
   for (int i = 0; i < 3 && err != ESP_OK; i++) {
@@ -485,16 +398,8 @@ void serialProvisionTask(void*) {
   vTaskDelete(nullptr);
 }
 
-// Note on Wi-Fi bring-up: wifimanager keys its "already provisioned" check on the
-// network_provisioning record, but SmartConfig/ESP-Touch only stores the SSID and
-// password in the Wi-Fi NVS config and never writes that record. So after a
-// successful ESP-Touch the next boot takes the "not provisioned" branch and starts
-// ESP-Touch again. ESP-Touch puts the radio into sniffer mode, which drops the
-// station link: waiting for an IP before stopping it (the old approach) is a race
-// the link usually loses, leaving the board associated-but-dead with valid
-// credentials in NVS. Instead, restore the stored credentials from NVS up front,
-// keep ESP-Touch stopped and re-issue esp_wifi_connect() until an IP arrives. With
-// no stored credentials we leave ESP-Touch alone so first-time provisioning works.
+// wifimanager keys "provisioned" on a record ESP-Touch never writes, so restore
+// the credentials captured at boot instead of waiting for an IP.
 void wifiBootstrapTask(void*) {
   ESP_LOGI(TAG, "stored SSID: %s", g_haveCreds.load() ? reinterpret_cast<char*>(g_creds.sta.ssid) : "(none)");
 
@@ -516,17 +421,14 @@ void wifiBootstrapTask(void*) {
     }
 
     if (!applied) {
-      // ESP-Touch put the radio in sniffer mode and cleared the driver's stored
-      // config, so stop it and re-apply the credentials we captured at boot.
+      // Stop ESP-Touch and re-apply the credentials captured at boot.
       esp_smartconfig_stop();  // errors until smartConfigTask has started it
       applied = esp_wifi_set_config(WIFI_IF_STA, &g_creds) == ESP_OK;
       if (applied)
         ESP_LOGI(TAG, "restored stored credentials for '%s'", reinterpret_cast<char*>(g_creds.sta.ssid));
     }
 
-    // Only kick the association if we are not on an AP yet: calling
-    // esp_wifi_connect() while associated restarts DHCP and the board never
-    // picks up an address.
+    // Connecting while associated restarts DHCP and the board never gets an IP.
     wifi_ap_record_t ap = {};
     if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) {
       if (attempts++ % 5 == 0) ESP_LOGI(TAG, "no IP; reconnecting to '%s'", reinterpret_cast<char*>(g_creds.sta.ssid));
@@ -544,24 +446,17 @@ extern "C" void app_main(void) {
 
   static NvsStorageManager nvs;  // constructing this initialises NVS flash
   static Settings settings(nvs);
-  // The light sensor decides brightness from here on; until the first frame
-  // lands (or forever, with auto_dim off) this is the ceiling.
+  // Until the first sample lands (or forever with auto_dim off) this is it.
   if (settings.brightCeil < 1) settings.brightCeil = CONFIG_PANEL_BRIGHTNESS;
   display::setBrightness(settings.brightCeil);
-  // Clamp before anything reads it: the name feeds the hostname, the MQTT client
-  // id and every topic, and a stored value past 32 characters would abort the
-  // boot (see clampedHostname). An NVS copy that is already too long therefore
-  // heals itself here rather than bricking the panel.
+  // Clamp: the name is also the hostname and the MQTT client id.
   settings.sensorName = clampedHostname(settings.sensorName);
   settings.log();
 
-  // Capture the stored Wi-Fi credentials before WiFiManager can start its
-  // ESP-Touch fallback; starting ESP-Touch clears the driver's persisted config.
+  // Read before WiFiManager starts, which clears the record.
   g_haveCreds.store(loadStoredWifiCreds(g_creds));
 
-  // WiFiManager's constructor loads this same record and applies it through
-  // ESP_ERROR_CHECK, before app_main gets a say — so POST /set_hostname (which is
-  // not length-checked) has to be sanitised while it is still only in NVS.
+  // WiFiManager applies the same record unchecked, and so does /set_hostname.
   {
     std::string stored;
     if (nvs.retrieve("hostname", stored) && stored.size() > kMaxHostname) {
@@ -578,14 +473,10 @@ extern "C" void app_main(void) {
   xTaskCreate(serialProvisionTask, "serial_prov", 3072, nullptr, 3, nullptr);
   std::string host = settings.sensorName;
   wifi.configSetHostName(host);
-  // The panel is mains-powered, so it does not need modem sleep. Sleeping until
-  // the next beacon adds a variable delay to every uplink — exactly the wrong
-  // trade for something whose job is to react to a finger.
+  // Mains powered: modem sleep would add a beacon of latency to every press.
   esp_wifi_set_ps(WIFI_PS_NONE);
 
-  // MQTT. An NVS copy that lost its broker (an empty-string save, a wiped
-  // partition) would leave the panel looking healthy but permanently silent, so
-  // fall back to the compiled host rather than trusting the empty value.
+  // An empty stored broker looks healthy and stays silent; fall back to the build.
   if (settings.mqttServer.empty() && *PANEL_MQTT_SERVER != '\0') {
     settings.mqttServer = PANEL_MQTT_SERVER;
     ESP_LOGW(TAG, "mqtt_server empty in NVS; using compiled default '%s'",
@@ -600,11 +491,7 @@ extern "C" void app_main(void) {
     mcfg.credentials.authentication.password = settings.mqttPass.c_str();
   }
   mcfg.session.keepalive = 30;
-  // The UI config arrives as one JSON blob on cmnd/<name>/config — 1.1 KB for the
-  // built-in layout before any state/query sections are added, which is already
-  // past esp-mqtt's 1024-byte default. Oversized inbound messages are dropped
-  // before they reach a handler, so the panel would look perfectly connected and
-  // still ignore every config push. Give the client room for the whole config.
+  // The config is one 1.1 KB blob, so esp-mqtt's 1024-byte default would drop it.
   mcfg.buffer.size = 4096;
   static MqttClient mqtt(mcfg, settings.sensorName);
   g_settings = &settings;
@@ -622,10 +509,7 @@ extern "C" void app_main(void) {
   xTaskCreate(wifiWatchdogTask, "wifi_wd", 4096, &wifi, 3, nullptr);
   xTaskCreate(wifiBootstrapTask, "wifi_boot", 4096, nullptr, 3, nullptr);
 
-  // HTTP surface: /healthz, /reset, /set_hostname from the shared mianesp
-  // WebServer base, plus OTA (/firmware) — the same routes stillerate2,
-  // ws-voice and mqttradar expose, so ./build.sh ota works here too.
-  // Loaded before the web server starts so /healthz can report the live config.
+  // Shared mianesp routes plus /firmware.
   const cfg::UiConfig uiCfg = loadUiConfig(nvs, settings.sensorName);
   static WifiWebContext webctx(&wifi);
   static PanelWebServer web(&webctx, settings.mqttServer, settings.sensorName,
@@ -637,17 +521,12 @@ extern "C" void app_main(void) {
 
   ui::init(uiCfg, &mqtt, &s_wifiUp, &s_mqttUp, "stat/" + settings.sensorName + "/TAP");
 
-  // Ambient light from the camera: publishes for the automation and drives the
-  // backlight. Best-effort — a missing camera leaves the panel at brightCeil and
-  // everything else working.
-  // The callback captures nothing: settings and the client are static locals,
-  // and a by-reference capture of those is warned about under -Werror.
+  // Publishes for automation and drives the backlight; a missing sensor is fine.
+  // Captures nothing: a capture of the statics trips -Werror.
   lightsensor::setCallback([](const lightsensor::Reading& r) {
     applyAutoBrightness();  // every sample, so the glass tracks
     if (!g_mqtt || !g_settings) return;
-    // ...but the broker does not need every one: previewing samples at 1 Hz and
-    // publishing that often is 60 messages a minute for a number that moves
-    // slowly. Five seconds is plenty for the automation.
+    // Publish at most every 5 s; sampling runs at 1 Hz for the preview.
     static TickType_t lastPublish = 0;
     const TickType_t nowTicks = xTaskGetTickCount();
     if (lastPublish != 0 && nowTicks - lastPublish < pdMS_TO_TICKS(5000)) return;
