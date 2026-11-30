@@ -184,3 +184,8 @@ affine and keep it in NVS:
 Calibration is per panel, not per board, so it survives reflashing (NVS lives
 outside the OTA slots) and does not travel to the next unit. `BOOT` also aborts:
 a press there leaves calibration without saving.
+
+`GET /healthz` says which map is in force — `"touch_cal": "fitted"` with `cal_a`
+… `cal_f`, or `"board"` when the header's ranges are still doing the work. The
+fitted map exists nowhere else, so those six numbers are the only record of it
+outside NVS: worth keeping before a chip erase.

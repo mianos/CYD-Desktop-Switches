@@ -14,6 +14,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "Ui.h"
+
 namespace {
 
 constexpr const char* TAG = "panelweb";
@@ -86,6 +88,17 @@ void PanelWebServer::populate_healthz_fields(WebContext*, JsonWrapper& json) {
     json.AddItem("sensor", m_sensor);
     json.AddItem("config_topic", "cmnd/" + m_sensor + "/config");
     json.AddItem("buttons", m_buttons);
+    // Which touch map is in force. The fitted one exists only in NVS, and a
+    // chip erase loses a calibration that took four careful presses to make, so
+    // these six numbers are how it comes back: they are the whole blob minus its
+    // magic. "board" means the header's measured ranges are still doing the work.
+    float cal[6] = {};
+    const bool fitted = ui::calibration(cal);
+    json.AddItem("touch_cal", std::string(fitted ? "fitted" : "board"));
+    if (fitted) {
+        for (int i = 0; i < 6; i++)
+            json.AddItem(std::string("cal_") + "abcdef"[i], cal[i]);
+    }
 }
 
 // POST /firmware — raw .bin body. Streams into the inactive OTA slot, sets it as

@@ -940,4 +940,17 @@ void run() {
   }
 }
 
+// The fitted map lives in NVS on this one unit, and a chip erase takes it with
+// it, so it is worth being able to read back out.
+bool calibration(float out[6]) {
+  if (!s_cal.valid) return false;
+  out[0] = s_cal.a;
+  out[1] = s_cal.b;
+  out[2] = s_cal.c;
+  out[3] = s_cal.d;
+  out[4] = s_cal.e;
+  out[5] = s_cal.f;
+  return true;
+}
+
 }  // namespace ui

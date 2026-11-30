@@ -49,8 +49,20 @@ one compiled for the first time when the switch was added; it has still never ru
 **The bedroom CYD is in service as `bedroom` on `131.84.1.105`:** display, touch
 (button hit testing), the LDR light meter and auto-dim, Wi-Fi provisioning, MQTT
 and both OTA directions are working, and it has been running the panel's normal
-UI for days. Its touch calibration is still the header's measured ranges — the
-runtime four-point calibration is flashed but has not been run.
+UI for days. **Its touch was calibrated on the glass on 2026-12-01** and the
+response went from "a press lands roughly right" to reliable, so the fitted map,
+not the header's ranges, is what this unit uses:
+
+```
+cal_a  0.0009   cal_b -0.0894   cal_c 330.3273
+cal_d -0.0684   cal_e -0.0005   cal_f 262.5855
+```
+
+Those are this unit's, not the board's — a second CYD needs its own four presses.
+They are printed by `GET /healthz` (with `"touch_cal": "fitted"`) precisely
+because NVS is the only place they otherwise exist and a chip erase would take
+them. If that happens, re-run the BOOT calibration rather than typing them in;
+they are the record, not a restore path.
 
 **The colours were wrong on this board and are fixed.** The CYD's header
 declared it as an ST7789, which is the Waveshare's controller, so `initPanel()`
