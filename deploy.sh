@@ -1,55 +1,51 @@
 #!/usr/bin/env bash
-# Build, publish and deploy in one step. Meant to be run on esp-builder:
+# Build a board's image, publish it to the LAN firmware server, and tell a
+# running panel to pull it.
 #
-#     ./deploy.sh
+#     BOARD=cyd      ./deploy.sh                     # bedroom panel
+#     BOARD=freenove PANEL=tjbed ./deploy.sh         # the 3.5" panel
 #
-# TARGET picks the board and PANEL picks which panel is told to update. They are
-# separate because they diverge during a move: the S3 panel currently holds the
-# bedroom identity, so the defaults stay bedroom/esp32s3 until it is
-# re-provisioned as the office panel, after which it is
+# BOARD picks what to compile; PANEL picks which panel is told to update. They
+# are separate on purpose: the image is fetched by name over MQTT, and the name
+# the panel keeps in NVS is what counts, not the board it happened to be built
+# for. Recovering a panel flashed with the wrong identity is therefore
+# `PANEL=<its real name> ./deploy.sh`.
 #
-#     TARGET=esp32 PANEL=bedroom ./deploy.sh      # bedroom CYD
-#     TARGET=esp32s3 PANEL=office ./deploy.sh     # office S3 board
-#
-# TARGET picks the board and PANEL picks which panel is told to update. They are
-# separate because they diverge during a move: the S3 panel currently holds the
-# bedroom identity, so the defaults stay bedroom/esp32s3 until it is
-# re-provisioned as the office panel, after which it is
-#
-#     TARGET=esp32 PANEL=bedroom ./deploy.sh      # bedroom CYD
-#     TARGET=esp32s3 PANEL=office ./deploy.sh     # office S3 board
-#
-# The image goes to ~/firmware (served on 8000) and the panel is told to pull
-# it. Builds take a couple of minutes; progress is printed as it comes.
+# The image is copied into the server's directory (~/firmware, plain HTTP on
+# port 8000) and the panel fetches it over the LAN at roughly 25 KB/s, so give it
+# a minute or two. Progress is printed as it arrives.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-TARGET=${TARGET:-esp32s3}
-PANEL=${PANEL:-bedroom}
-case "$TARGET" in
-    esp32s3) BUILD_DIR=build ;;
-    esp32)   BUILD_DIR=build-esp32 ;;
-    *) echo "unsupported TARGET=$TARGET" >&2; exit 1 ;;
+export BOARD=${BOARD:-cyd}
+case "$BOARD" in
+    cyd)      DEFAULT_PANEL=bedroom ;;
+    freenove) DEFAULT_PANEL=tjbed ;;
+    sunton)   DEFAULT_PANEL=sunton ;;
+    office)   DEFAULT_PANEL=office ;;
+    *) echo "unsupported BOARD=$BOARD (cyd, freenove, sunton, office)" >&2; exit 1 ;;
 esac
+PANEL=${PANEL:-$DEFAULT_PANEL}
 
-TARGET=${TARGET:-esp32s3}
-PANEL=${PANEL:-bedroom}
-case "$TARGET" in
-    esp32s3) BUILD_DIR=build ;;
-    esp32)   BUILD_DIR=build-esp32 ;;
-    *) echo "unsupported TARGET=$TARGET" >&2; exit 1 ;;
-esac
+SERVER=${SERVER:-}
+if [ -z "$SERVER" ]; then
+    # The panel fetches over the LAN, so advertise the builder's LAN address
+    # rather than a public name that may not resolve from the panel's VLAN.
+    HOST_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+    SERVER="http://${HOST_IP:-127.0.0.1}:8000"
+fi
+STORE=${FIRMWARE_DIR:-$HOME/firmware}
 
+BIN=$(./build.sh path)
 ./build.sh
 
+mkdir -p "$STORE"
 STAMP=$(date +%Y%m%d-%H%M%S)
-DEST="$HOME/firmware/${PANEL}_panel-$STAMP.bin"
-cp "$BUILD_DIR/bedroom_panel.bin" "$DEST"
-# The panel fetches over the LAN, so give it the LAN address rather than the
-# public name the builder is also reachable by.
-URL="http://131.84.1.42:8000/$(basename "$DEST")"
+DEST="$STORE/${PANEL}_panel-$STAMP.bin"
+cp "$BIN" "$DEST"
+URL="$SERVER/$(basename "$DEST")"
 echo "published $DEST"
-echo "deploying $URL"
+echo "deploying $URL to $PANEL"
 
-tools/publish_ota.py "$URL" "$PANEL" "$PANEL"
+tools/publish_ota.py "$URL" "$PANEL"
 echo "panel accepted the image; it will reboot into it."

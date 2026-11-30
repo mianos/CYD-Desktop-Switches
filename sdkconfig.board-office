@@ -1,0 +1,5 @@
+# Office panel: Waveshare ESP32-S3-Touch-LCD-2.
+#
+# This is the Kconfig default for an esp32s3 build, spelled out so that every
+# board's choice is visible in the tree rather than implied by its SoC.
+CONFIG_PANEL_BOARD_WAVESHARE_S3_LCD2=y

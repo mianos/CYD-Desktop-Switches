@@ -1,0 +1,7 @@
+# Sunton ESP32-3248S035C: the 3.5" CYD, capacitive.
+#
+# Configured from the Sunton board support package but never run: the header
+# compiles, nothing more is claimed. Boards sold under this name also exist with
+# a resistive panel and an ILI9486, which would need a different header — check
+# the listing before trusting the capacitive path.
+CONFIG_PANEL_BOARD_CYD_3248S035C=y

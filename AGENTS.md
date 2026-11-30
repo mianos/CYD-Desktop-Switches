@@ -6,11 +6,16 @@ what is not.
 
 ## What this is
 
-Two touch panels from one tree: a bedside control panel in the main bedroom and
-the office panel the project grew out of. The bedroom unit is a CYD 3.5"
-(ESP32-3248S035C, classic ESP32); the office unit is a **Waveshare
-ESP32-S3-Touch-LCD-2**. `TARGET` picks the board and Kconfig follows it — see
-`main/boards/`.
+Three touch panels from one tree: the bedside panel in the main bedroom, a second
+one on TJ's side of the same bed, and the office panel the project grew out of.
+`BOARD=cyd|freenove|sunton|office` picks which one an image is built for — it
+sets the target SoC, the build directory, the sdkconfig and the Kconfig board
+choice, see `build.sh` and the table in `README.md`. One header per board lives
+in `main/boards/`.
+
+- **bedroom** — CYD 2.8" (ESP32-2432S028R, classic ESP32, ILI9341, XPT2046).
+- **tjbed** — Freenove FNK0114N 3.5" (ESP32, ST7796, XPT2046 on the LCD's bus).
+- **office** — Waveshare ESP32-S3-Touch-LCD-2 (ST7789 IPS, CST816D, camera).
 
 - **Office panel (reference, working, deployed):**
   `~/.cline/data/workspaces/chat/cyd-display-test` — ESP32, ILI9341, XPT2046,
@@ -35,24 +40,35 @@ at `~/walocal/bedroompanel.git`. There is deliberately no Mac checkout.
 
 ## Status — read carefully
 
-**Verified on the Waveshare S3 board:** display, touch calibration, backlight
-dimming, the camera light meter, button hit testing, Wi-Fi provisioning, MQTT,
-both OTA directions including the rollback window, and `/healthz`. That unit is
-provisioned as `bedroom` on `131.84.1.63`.
+**All three boards build from this tree with `BOARD=<board> ./build.sh`** (cyd,
+freenove, sunton, office — the last four minutes of `build.sh` history built all
+four from generated sdkconfigs, the sunton one for the first time).
 
-**The swap has been carried out.** The S3 module's ceramic antenna measures
-about -80 dBm on a bedside table and costs about a second per press, so that
-board is now the office panel and the bedroom panel is the 2.8" CYD
-(ESP32-2432S028R) — a properly matched WROOM antenna, at the cost of the camera
-(the on-board LDR replaces it as the light meter), the PSRAM and the screen. The
-S3 is flashed, renamed `office` and carrying the office config (DESK, LIGHT,
-UP/STOP/DOWN). The CYD is flashed and boots, and its touch, display geometry and
-LDR are all working, but it still needs provisioning and a corner calibration.
+**The bedroom CYD is in service as `bedroom` on `131.84.1.105`:** display, touch
+(button hit testing), the LDR light meter and auto-dim, Wi-Fi provisioning, MQTT
+and both OTA directions are working, and it has been running the panel's normal
+UI for days. Its touch calibration is still the header's measured ranges — the
+runtime four-point calibration is flashed but has not been run.
 
-A 3.5" 3248S035C header exists too but has never run: its pins come from the
-Sunton BSP and its touch ranges are placeholders.
+**The colours were wrong on this board and are fixed.** The CYD's header
+declared it as an ST7789, which is the Waveshare's controller, so `initPanel()`
+applied that panel's `invert_color(true)` and the whole UI came out as a
+negative: cream background, magenta toggles. It now says `BOARD_PANEL_ILI9341`
+and the picture is right. The pre-port project in the office is the reference for
+what this glass wants.
 
-Still guesses, on both boards:
+**TJ's Freenove 3.5" is in service as `tjbed` on `131.84.1.13`** (the `tjbed`
+name is in NVS; the compiled default is only a factory fallback).
+
+**The office S3 board** is flashed, renamed `office` and carrying the desk
+config. The swap is complete: the S3 module's ceramic antenna measures about
+-80 dBm on a bedside table and costs about a second per press, so it went to the
+office and the bedrooms got WROOM-shaped boards.
+
+A 3.5" 3248S035C header (`BOARD=sunton`) exists and compiles but has never run:
+its pins come from the Sunton BSP and its touch ranges are placeholders.
+
+Still guesses, on all boards:
 
 1. **The lux figure is invented.** `kLuxTable` exists twice, once per light
    sensor, and each is valid only at the exposure and frame size beside it —
@@ -61,10 +77,6 @@ Still guesses, on both boards:
 
 2. **The firmware server is slow.** ~25 KB/s, single-threaded, so a deploy takes
    a minute or two.
-
-3. **The office panel has not been moved or provisioned.** It still carries the
-   `bedroom` identity. Re-provision it as `office` before the CYD comes up as
-   `bedroom` — two panels on one base topic collide.
 
 ## Devices the user named
 
@@ -76,9 +88,10 @@ Still guesses, on both boards:
 | Aircon | Tasmota IR blaster `irbed`, IRHVAC | `cmnd/irbed/IRHVAC` |
 | Fan | Zigbee switch via `zigbridge` | `0x519F`, `Endpoint:1` |
 
-`bedroom-config.local.json` holds these and is the file `deploy.sh` pushes. The
-aircon blaster was offline (no ARP, DHCP, ping or LWT) as of the last check, so
-its buttons did nothing — verify it before blaming the panel.
+`bedroom-config.local.json` holds these and is the file pushed to
+`cmnd/bedroom/config`. `irbed` is the IR bridge in use; `irbridge`, `ir2`, `ir3`
+and `irlounge` have been offline for weeks and still hold retained LWTs, so a
+"last seen" that looks stale may be one of those rather than the bridge.
 
 The office values, for shape only — they are a *different* motor and lamp and
 must not be copied in: `0xB6FC` desk lamp, `0x5149` blind, `cmnd/officelight/POWER`.
@@ -169,14 +182,23 @@ Sunton BSP respectively, not from guesswork. Specific traps:
   that are resistive (XPT2046) with an ILI9486, and the stock wiring puts
   XPT2046 on the LCD's SPI bus, capping it at 2.5 MHz — about a second per
   repaint. Check on arrival: a GT911 answers at I2C 0x5D and 0x14.
-- **Backlight is LEDC timer 0 / channel 0** (GPIO 1 on the S3 board, 27 on the
-  CYD). The camera's XCLK must therefore use timer 1 / channel 1
-  (`LightSensor.cpp` does) and the status LED timer 2; the camera driver's
+- **Backlight is LEDC timer 0 / channel 0** (GPIO 1 on the S3 board, 21 on the
+  CYD, 27 on the Freenove — the Freenove's 27 cost a dark screen once when the
+  CYD's 21 was assumed). The camera's XCLK must therefore use timer 1 / channel
+  1 (`LightSensor.cpp` does) and the status LED timer 2; the camera driver's
   default is timer 0 / channel 0 and silently reprograms the backlight.
 - **Camera SCCB is 21/16, touch I2C is 47/48.** Different buses; IDF v6 needs
   `i2c_master` (the legacy port API is gone) — see `initTouch()`.
-- **The S3 panel needs `invert_color(true)`** or the whole picture is a negative;
-  the ST7796 does not want it. The CYD is driven in BGR.
+- **`invert_color(true)` belongs to the ST7789 only.** The Waveshare's IPS panel
+  comes up inverted and the vendor BSP undoes it; the ILI9341 and the ST7796 do
+  not want it. `initPanel()` keys it on `BOARD_PANEL_ST7789` for that reason —
+  and because the CYD was once declared an ST7789 it got the call, which is what
+  turned its dark UI into a cream-and-magenta negative. If a panel looks like a
+  photo negative, check the declared controller before the palette.
+- **Declare the controller, not the nearest thing.** The CYD is an ILI9341; the
+  pre-port project in the office drove the same glass through
+  `esp_lcd_new_panel_ili9341` with `LCD_RGB_ELEMENT_ORDER_RGB` and no invert
+  call, and that is the reference when a colour question comes up.
 - **SPI runs at 40 MHz** deliberately. The vendor demo proves 80 MHz; raise it
   only after a full panel has been proven at 40 on the actual unit.
 - The S3 board's console is the Type-C USB-Serial-JTAG with no UART bridge; the
@@ -224,30 +246,40 @@ Sunton BSP respectively, not from guesswork. Specific traps:
 
 ## Deploy
 
-One command, on the builder:
+Two entry points, both on the builder. `BOARD` picks what to compile, `PANEL`
+picks which panel is told to update:
 
 ```bash
 ssh esp-builder
-cd ~/walocal/bedroompanel && ./deploy.sh          # office target (esp32s3)
-TARGET=esp32 ./build.sh                            # bedroom target, no deploy yet
+cd ~/walocal/bedroompanel
+BOARD=cyd ./deploy.sh                  # build the CYD image, push it to `bedroom`
+BOARD=freenove PANEL=tjbed ./deploy.sh # ... to `tjbed`
+BOARD=cyd ./build.sh ota <host>        # build and POST /firmware, no MQTT
 ```
 
 `deploy.sh` builds, copies the image into `~/firmware`, and publishes
-`cmnd/bedroom/ota` with the LAN URL via `tools/publish_ota.py`, which follows
-`stat/bedroom/OTA` and exits non-zero if the image is not accepted. Images are
+`cmnd/<panel>/ota` with the LAN URL via `tools/publish_ota.py`, which follows
+`stat/<panel>/OTA` and exits non-zero if the image is not accepted. Images are
 served by `~/firmware/serve.sh` on port 8000, restarted from cron at boot.
 
-The push path also works from the builder and is the escape hatch when pull
-cannot be used (see the HTTP flag below):
+The push path (`POST /firmware` with the `.bin`) also works and is the escape
+hatch when pull cannot be used (see the HTTP flag below):
 
 ```bash
-./build.sh ota bedroom.mianos.com
+BOARD=cyd ./build.sh ota bedroom.mianos.com
 ```
 
 Host facts worth not rediscovering:
 
 - **The Mac has IDF v6.0.1, the builder v6.0.3**, so a Mac build is a different
-  binary. `sdkconfig` is git-ignored and regenerated per host.
+  binary. `sdkconfig.<board>` is git-ignored and regenerated from
+  `sdkconfig.defaults` + `sdkconfig.defaults.<target>` + `sdkconfig.board-<board>`
+  on the first build of each board on each host, so the board choice is never a
+  menuconfig session someone forgot to write down.
+- **`PROJECT_VER` is passed on every build.** cmake resolves it at configure
+  time, so before this an incremental build kept reporting the commit that first
+  configured the directory — `/firmware` said `ca370dd` while running a later
+  image. Don't remove it; it is what makes "did the push land" answerable.
 - **Plain-HTTP OTA needs `CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=y`** — in
   `sdkconfig.defaults` for exactly that reason. v6.0.3 defaults it *off* (v6.0.1
   defaulted it on, which masked this on the Mac). If a panel is running an image
@@ -262,21 +294,21 @@ Host facts worth not rediscovering:
 ## Verify before saying something works
 
 ```bash
-TARGET=esp32 ./build.sh                      # must stay warning-free in main/
-grep -c 'warning:' /tmp/bedroom_build.log
+BOARD=cyd ./build.sh                       # must stay warning-free in main/
+grep -c 'warning:' /tmp/panel_build_cyd.log
 ```
 
-Then, on hardware: the boot log's `ST7789 320x240 up, touch ok` /
-`ST7796 480x320 up, touch ok` line, a tap that
-logs `tap '<label>'` for the button it visibly landed on, a `tele/bedroom/light`
-reading that moves when a lamp does, and an OTA that rolls back when the image is
-deliberately broken.
+Then, on hardware: the boot log's controller line (`ILI9341 320x240 up, touch
+ok` on the CYD, `ST7796 480x320 up` on the Freenove, `ST7789 ...` on the S3), a
+tap that logs `tap '<label>'` for the button it visibly landed on, a
+`tele/<name>/light` reading that moves when a lamp does, and an OTA that rolls
+back when the image is deliberately broken.
 
-Verified so far on the unit in hand: display, touch calibration, camera, button
-hit testing (taps on MY LAMP and UP resolved to those buttons with the right
-topic and payload), Wi-Fi provisioning, MQTT to `mqtt2.mianos.com`, both OTA
-directions including the rollback window, and `/healthz`. The panel is
-provisioned, on `bedroom.mianos.com` (`131.84.1.63`), and running `ota_1`.
+Verified on the CYD in service: display, button hit testing, the LDR light meter
+and auto-dim, serial and ESP-Touch provisioning, MQTT to `mqtt2.mianos.com`,
+both OTA directions including the rollback window, and `/healthz`. It is
+`bedroom` on `131.84.1.105`, and `/firmware` is the quickest way to see which
+image it is actually running.
 
 Known rough edge: before the first state arrives, a toggle press sends `off`,
 because `isOn` starts false. On a lamp that is already off the first press looks

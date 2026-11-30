@@ -1,0 +1,7 @@
+# Freenove FNK0114N: 3.5" 320x480 ST7796 with a resistive XPT2046.
+#
+# The two things that are not the CYD's: the backlight is on GPIO 27, and the
+# touch controller shares the display's SPI bus instead of having its own, so
+# touch transfers reprogram that bus's clock rather than starting a second one.
+# See main/boards/freenove_fnk0114n_3p5.h.
+CONFIG_PANEL_BOARD_FREENOVE_FNK0114N_3P5=y

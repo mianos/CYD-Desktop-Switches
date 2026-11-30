@@ -1,50 +1,127 @@
 # bedroompanel — bedside control panel
 
-ESP-IDF firmware for two touch panels: one beside the bed, and the office panel
-the project grew out of. Two reading lamps, the blinds, the aircon and the fan, on
-a touchscreen that also dims itself against the room light.
+ESP-IDF firmware for a wall of touch panels: two reading lamps, the blinds, the
+aircon and the fan, on a touchscreen that dims itself against the room light.
 
-Ported from the office panel (`cyd-display-test`, a "Cheap Yellow Display"), and
-it keeps that project's central design point: **the firmware knows nothing about
-lights, blinds or aircon.** What the panel shows and what it publishes comes from
-a JSON config, so the layout and the devices are data, not code.
+Ported from an earlier office project (`cyd-display-test`, a "Cheap Yellow
+Display"), and it keeps that project's central design point: **the firmware knows
+nothing about lights, blinds or aircon.** What the panel shows and what it
+publishes comes from a JSON config, so the layout and the devices are data, not
+code. Two panels in the same house run the same image with different configs.
 
-## Hardware
+## Boards
 
-Two boards, one codebase. The Kconfig board choice follows the target SoC, so
-`TARGET` is all that ever has to be said; pins, geometry, orientation and
-capability flags live in `main/boards/`, one header per board.
+One codebase, four boards, one header each in `main/boards/`. `BOARD=` (see
+[Build](#build)) picks the header, the target SoC, the build directory and the
+sdkconfig; nothing else has to be said.
 
-| Part | Office (`esp32s3`) | Bedroom (`esp32`) |
-|---|---|---|
-| Board | Waveshare ESP32-S3-Touch-LCD-2 (SKU 29667), ESP32-S3R8, 8 MB PSRAM, 16 MB flash | CYD ESP32-2432S028R, ESP32-WROOM-32, 4 MB flash (a 3.5" 3248S035C also has a header) |
-| Panel | 2" 240x320 ST7789 IPS | 2.8" 320x240 ILI9341, BGR |
-| Touch | CST816D, I2C0 48/47 | XPT2046 (resistive) on its own SPI3 bus, 25/32/39 |
-| Light | OV2640/OV5640 on the DVP header, **as a meter only** | LDR on ADC1 channel 6 |
-| Status LED | none | RGB on 4/16/17 |
+| `BOARD=` | Machine | Panel | Touch | Light meter | Flash |
+|---|---|---|---|---|---|
+| `cyd` (default) | CYD ESP32-2432S028R, ESP32-WROOM-32 | 2.8" 320x240 ILI9341 | XPT2046, resistive, own SPI bus | LDR on ADC1 | 4 MB |
+| `freenove` | Freenove FNK0114N | 3.5" 320x480 ST7796 | XPT2046, resistive, shares the LCD bus | none (fixed brightness) | 4 MB |
+| `sunton` | Sunton ESP32-3248S035C | 3.5" ST7796 | GT911, capacitive, I2C | none | 4 MB |
+| `office` | Waveshare ESP32-S3-Touch-LCD-2, ESP32-S3R8 | 2" 240x320 ST7789 IPS | CST816D, capacitive, I2C | OV2640 on the DVP header, **as a meter only** | 16 MB |
 
-Pin maps come from each board's own source — Waveshare's ESP-IDF demo, and the
-Sunton board support package — rather than guesswork. Each board also carries its
-own measured touch ranges, so calibration travels with the glass.
+The `sunton` header comes from Sunton's board support package and compiles, but
+has never run on glass; the other three are in service. Every board also has an
+RGB status LED except the Waveshare, which has none.
 
-Why the split: the S3 module carries a ceramic chip antenna with no keep-out and
-measures about −80 dBm on a bedside table, which costs about a second on every
-press. The bedroom is the room where that matters, so it gets the WROOM's PCB
-antenna; the office keeps the camera, the PSRAM and the 16 MB. Both retain
-dual-OTA and rollback — 3.75 MiB slots in 16 MB, 1.875 MiB in 4 MB.
+Pins, geometry, orientation and factory touch ranges come from each board's own
+source rather than guesswork, and each header names the controls that are *not*
+the CYD's — the Freenove's backlight is on GPIO 27 and its touch controller hangs
+off the display's SPI bus; the CYD's touch has a bus to itself.
+
+Why more than one board: the S3 module carries a ceramic chip antenna with no
+keep-out and measures about −80 dBm on a bedside table, which costs about a
+second on every press. The bedroom is where that matters, so the panels there use
+the WROOM's PCB antenna and give up the camera, the PSRAM and the screen size.
+All of them keep dual OTA and rollback — 3.75 MiB slots in 16 MB, 1.875 MiB in
+4 MB.
+
+## Build
+
+Needs ESP-IDF v6.0.x (developed against v6.0.3). Nothing else: `idf.py` fetches
+the managed components on the first configure. `build.sh` sources `export.sh`
+itself, so `IDF_PATH` only has to point at a checkout.
+
+```bash
+git clone <this repo> && cd bedroompanel
+cp main/local_settings.example.h main/local_settings.h   # set the broker host
+BOARD=cyd ./build.sh
+```
+
+`main/local_settings.h` is git-ignored and holds the broker; without it the image
+builds and boots but never joins anything (it is guarded by `__has_include`, so
+omitting the file is not a build error).
+
+The sdkconfig is **generated**, not committed, from three fragments the tree
+carries:
+
+```
+sdkconfig.defaults              rollback, C++ runtime, DHCP option budget, plain-HTTP OTA
+sdkconfig.defaults.<target>     flash size, console, PSRAM, partition table
+sdkconfig.board-<board>         the Kconfig board choice
+```
+
+Each board keeps its own `sdkconfig.<board>` and `build-<board>/`, so switching
+between boards never costs another one its settings, and never costs a panel its
+provisioning.
+
+Options:
+
+```bash
+BOARD=cyd ./build.sh                 # build only
+BOARD=cyd ./build.sh flash           # over USB, needs PORT= or a /dev/cu.* port
+BOARD=cyd ./build.sh ota <host>      # push to a panel already on the LAN
+./build.sh path                      # where the built .bin lands
+NAME=tjbed BOARD=freenove ./build.sh # factory-default device name (NVS wins after)
+```
+
+`NAME` only matters on a panel that has never been named: it is the compiled-in
+default for the base topic, the MQTT client id and the hostname, so a second
+panel of the same board must not inherit the first one's.
+
+### Deploy to a running panel
+
+`deploy.sh` builds, copies the image into the LAN firmware server
+(`~/firmware`, plain HTTP on port 8000) and tells the panel to pull it:
+
+```bash
+BOARD=cyd ./deploy.sh                      # bedroom panel
+BOARD=freenove PANEL=tjbed ./deploy.sh     # the 3.5" panel
+```
+
+`BOARD` picks what to compile, `PANEL` picks which panel is told to update; the
+name a panel answers to is the one in its NVS, not the board it was built for.
+Progress prints from `stat/<name>/OTA` and the panel rolls back if the new image
+never gets on the network.
+
+Pushing is also available directly — `POST /firmware` with the `.bin` as the body
+— which is what `./build.sh ota <host>` does. The server is single-threaded at
+roughly 25 KB/s, so a deploy takes a minute or two. Pull OTA over a weak signal
+tends to stall at 0 %, so pushing is the reliable direction.
+
+### First flash
+
+A blank board needs the cable once: `BOARD=cyd ./build.sh flash`. If the panel
+has never been provisioned it asks on the console (115200) for the Wi-Fi SSID and
+then the password, one per line; it stores them and joins. ESP-Touch v2
+provisioning also works.
+
+The broker, the port and the optional username come from `local_settings.h` (or
+`cmnd/<name>/settings` later); the image itself carries no site details.
 
 ## What it does
 
 - Rows of buttons from a JSON config: a label, a topic, a payload.
-- Optionally, a `state` topic makes a button show the real device state, so a
+- Optionally a `state` topic, so a button shows the real device state and a
   toggle always sends the opposite of what the device is actually doing.
-- Optional `query`, re-sent on connect and every `poll_s`, so a state missed
-  while offline repairs itself.
-- The camera measures room light every `light_poll_s` and drives the backlight
-  between `bright_floor` and `bright_ceil`; the reading is published to
-  `tele/<name>/light` for automation.
-- Wi-Fi is ESP-Touch v2 provisioning (mianesp `wifimanager`); OTA is push
-  (`POST /firmware`) or pull (`cmnd/<name>/ota`).
+- Optional `query`, re-sent on connect and every `poll_s`, so state missed while
+  offline repairs itself.
+- The light meter drives the backlight between `bright_floor` and `bright_ceil`,
+  and the reading is published to `tele/<name>/light` for automation (`auto_dim:
+  0` pins the glass).
+- Daily clock, Wi-Fi/MQTT status and the IR bridge's last-seen on the status row.
 
 ## Config
 
@@ -62,20 +139,20 @@ so a fresh flash looks alive and does nothing.
 
 Blind DP1 is the Tuya control enum: `0` open, `1` stop, `2` close.
 
-Push the real one (kept in `bedroom-config.local.json`, git-ignored):
+Push a real one (kept out of git, see `*.local.json`):
 
 ```bash
-mosquitto_pub -h mqtt2.mianos.com -t cmnd/bedroom/config -f bedroom-config.local.json
+mosquitto_pub -h <broker> -t cmnd/<name>/config -f bedroom-config.local.json
 # back to the firmware default:
-mosquitto_pub -h mqtt2.mianos.com -t cmnd/bedroom/config -m '{"reset":true}'
+mosquitto_pub -h <broker> -t cmnd/<name>/config -m '{"reset":true}'
 ```
 
-The panel answers on `stat/bedroom/CONFIG`, restarts into the new config, and
+The panel answers on `stat/<name>/CONFIG`, restarts into the new config, and
 rejects (keeping the old one) anything invalid. Full schema in `main/Config.h`.
 
 ## Settings
 
-NVS, via `cmnd/bedroom/settings`:
+NVS, via `cmnd/<name>/settings`:
 
 ```json
 {"sensor_name": "bedroom", "auto_dim": 1, "bright_ceil": 80,
@@ -85,51 +162,25 @@ NVS, via `cmnd/bedroom/settings`:
 `auto_dim: 0` pins the glass at `bright_ceil`. The name is also the hostname and
 topic base and is capped at 32 characters.
 
-The broker is not compiled in — it comes from `main/local_settings.h`
-(git-ignored), which is why a fresh clone cannot join until it has one.
-
-## Build, flash, deploy
-
-Builds run on **esp-builder**, not the Mac — one command, from anywhere:
-
-```bash
-ssh esp-builder 'cd ~/walocal/bedroompanel && ./deploy.sh'
-```
-
-That builds the office image, publishes the image to `~/firmware` and tells the panel to pull it
-(`cmnd/bedroom/ota`), following progress on `stat/bedroom/OTA`. Initial USB
-flashing needs the panel on the desk with the Type-C cable; `./build.sh monitor`
-still works there if a serial port is present.
-
-The bedroom panel is the `esp32` target and keeps its own build directory and
-`sdkconfig.esp32`, so switching targets does not cost it its provisioning:
-
-```bash
-TARGET=esp32 ./build.sh
-TARGET=esp32 ./build.sh ota bedroom.mianos.com
-```
-
-Pushing is also available as an escape hatch: `./build.sh ota bedroom.mianos.com`.
-
-Notes: the image server is plain HTTP on the LAN, which needs
-`CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP` (already in `sdkconfig.defaults`). It is
-single-threaded at roughly 25 KB/s, so a deploy takes a minute or two. The
-broker and the server are both LAN-only.
-
 ## Health
 
 `GET /healthz` reports Wi-Fi/MQTT state, the broker in use, the config topic and
 the full publish surface (`buttons`). A panel whose buttons do nothing is nearly
 always pointed at the wrong broker or still running placeholders, and both show
-up there in one request.
+up there in one request. `GET /firmware` reports the running version (the git
+describe of the build), its build time and which OTA slot it came from.
 
 ## Touch calibration
 
-Per board, stored in its header (`kTouchRaw*`) and applied by `main/Ui.cpp`, which
-maps raw Y onto screen X and reversed raw X onto screen Y. Each press logs its raw
-pair, so recalibration is four corner presses and four numbers.
+Two layers. Each header carries the measured raw ranges for that glass
+(`kTouchRawXMin` … in `main/boards/*.h`), which is what a board runs on when it
+has never been calibrated. On top of that, the panel can fit its own four-point
+affine and keep it in NVS:
 
-The office panel is calibrated: the CST816D's axes are transposed against the
-panel and its measured edges are recorded. The bedroom board's numbers are
-placeholders until its unit is calibrated — a press lands roughly right, not
-exactly.
+- hold **BOOT** (GPIO 0) until the calibration page appears;
+- press the four targets in turn;
+- BOOT again returns to the UI, and `touchcal` in NVS now wins over the header.
+
+Calibration is per panel, not per board, so it survives reflashing (NVS lives
+outside the OTA slots) and does not travel to the next unit. `BOOT` also aborts:
+a press there leaves calibration without saving.

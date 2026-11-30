@@ -36,3 +36,11 @@ idf_component_register(SRCS "main.cpp" "Config.cpp" "Display.cpp" "LightSensor.c
                          otawrapper
                          espressif__mqtt
                          espressif__network_provisioning)
+
+# The factory-default device name, passed as NAME= to build.sh (see the case
+# statement there for the per-board defaults). It belongs to a unit rather than
+# to a board, so it is a define and not a Kconfig entry; the stored NVS value
+# wins as soon as the panel has been named once.
+if(PANEL_SENSOR_NAME)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE PANEL_SENSOR_NAME="${PANEL_SENSOR_NAME}")
+endif()

@@ -1,0 +1,5 @@
+# Bedroom panel: CYD ESP32-2432S028R (the "Cheap Yellow Display").
+#
+# main/boards/cyd_2432s028r.h is the source of truth for the pins: ILI9341 on
+# SPI2, XPT2046 on its own SPI3 bus, an LDR on ADC1 and the three-pin RGB LED.
+CONFIG_PANEL_BOARD_CYD_2432S028R=y

@@ -1,7 +1,15 @@
 build/
+build-cyd/
+build-freenove/
+build-sunton/
+build-office/
 build-esp32/
 build-fnk/
 sdkconfig
+sdkconfig.cyd
+sdkconfig.freenove
+sdkconfig.sunton
+sdkconfig.office
 sdkconfig.esp32
 sdkconfig.fnk
 sdkconfig.old
@@ -10,7 +18,7 @@ dependencies.lock
 .DS_Store
 .vscode/
 
-# Machine-specific: the real MQTT broker host (see main/Settings.h)
+# Machine-specific: the real MQTT broker host (see main/local_settings.h)
 main/local_settings.h
 
 # Machine-specific: the panel's real config (device topics/IDs), pushed to
