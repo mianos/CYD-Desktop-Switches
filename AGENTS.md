@@ -46,6 +46,14 @@ no Mac checkout.
 freenove, office and sunton, each from its own generated sdkconfig. The sunton
 one compiled for the first time when the switch was added; it has still never run.
 
+**All three panels run `839f99e`** (the comment/C++ cleanup, 2026-12-01) and were
+checked afterwards: `bedroom` and `tjbed` report `touch_cal: "fitted"`, so their
+NVS calibrations survived the OTA and the new `readTouch()`; `office` reports
+`"board"` (header ranges, never fitted on that glass) and its camera meter keeps
+publishing. Flashing is per panel — `BOARD=` picks the image, the host picks the
+unit — so "did you flash them" has three answers and this is the record of all
+three.
+
 **The bedroom CYD is in service as `bedroom` on `131.84.1.105`:** display, touch
 (button hit testing), the LDR light meter and auto-dim, Wi-Fi provisioning, MQTT
 and both OTA directions are working, and it has been running the panel's normal
