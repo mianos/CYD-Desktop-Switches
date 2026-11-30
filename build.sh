@@ -36,7 +36,13 @@ case "$TARGET" in
     esp32)   BUILD_DIR=build-esp32; SDKCONFIG=sdkconfig.esp32 ;;
     *) echo "unsupported TARGET=$TARGET (esp32s3 or esp32)" >&2; exit 1 ;;
 esac
-IDF_ARGS=(-B "$BUILD_DIR" -D "SDKCONFIG=$SDKCONFIG")
+# cmake fills in the app description (version/date shown by /firmware) from
+# PROJECT_VER at *configure* time, so an incremental build kept reporting the
+# version of whatever commit first configured the directory. Passing it on every
+# invocation changes the cache value whenever the commit does, which forces the
+# reconfigure that refreshes it.
+PROJECT_VER=$(git describe --always --dirty 2>/dev/null || echo dev)
+IDF_ARGS=(-B "$BUILD_DIR" -D "SDKCONFIG=$SDKCONFIG" -D "PROJECT_VER=$PROJECT_VER")
 
 if [ -z "${PORT:-}" ]; then
     PORT=$(ls /dev/cu.usbmodem* /dev/ttyACM* /dev/ttyUSB* 2>/dev/null | head -1 || true)
