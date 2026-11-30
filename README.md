@@ -45,7 +45,7 @@ the managed components on the first configure. `build.sh` sources `export.sh`
 itself, so `IDF_PATH` only has to point at a checkout.
 
 ```bash
-git clone <this repo> && cd bedroompanel
+git clone git@github.com:mianos/CYD-Desktop-Switches.git bedroompanel && cd bedroompanel
 cp main/local_settings.example.h main/local_settings.h   # set the broker host
 BOARD=cyd ./build.sh
 ```

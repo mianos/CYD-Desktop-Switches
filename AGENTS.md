@@ -36,13 +36,15 @@ is annoying. **Everything happens on esp-builder over ssh.** The Mac is only for
 reading the panel's serial log (`/dev/cu.usbmodem14401`) and checking `/healthz`.
 
 The checkout lives at `~/walocal/bedroompanel` on esp-builder, with the bare repo
-at `~/walocal/bedroompanel.git`. There is deliberately no Mac checkout.
+at `~/walocal/bedroompanel.git` as the `builder` remote and GitHub
+(`origin`, `mianos/CYD-Desktop-Switches`) as the public one. There is deliberately
+no Mac checkout.
 
 ## Status — read carefully
 
-**All three boards build from this tree with `BOARD=<board> ./build.sh`** (cyd,
-freenove, sunton, office — the last four minutes of `build.sh` history built all
-four from generated sdkconfigs, the sunton one for the first time).
+**All four boards build from this tree with `BOARD=<board> ./build.sh`** — cyd,
+freenove, office and sunton, each from its own generated sdkconfig. The sunton
+one compiled for the first time when the switch was added; it has still never run.
 
 **The bedroom CYD is in service as `bedroom` on `131.84.1.105`:** display, touch
 (button hit testing), the LDR light meter and auto-dim, Wi-Fi provisioning, MQTT
@@ -288,8 +290,18 @@ Host facts worth not rediscovering:
   `esp_https_ota`, so it still works.
 - The server is single-threaded, about 25 KB/s. A deploy takes a minute or two.
 - Both the broker and the firmware server are LAN-only.
-- `git push builder main` from a clone updates the bare repo; nothing pushes to
-  GitHub.
+- **Two remotes, and they are not mirrors of each other by accident.** `origin`
+  is `git@github.com:mianos/CYD-Desktop-Switches.git` — the public home, the repo
+  the pre-port project already lived in. `builder` is the bare repo on
+  esp-builder (`~/walocal/bedroompanel.git`), which is what the checkout on the
+  builder pushes to so the LAN has a copy. `git push origin main && git push
+  builder main` is the full update; pushing one and not the other is how the two
+  drift.
+- **`main` replaced the pre-port history rather than descending from it.** The
+  two trees share no commits — this project was ported by copying files — so the
+  old line is kept on the `pre-port` branch (last commit `f57653a`, "Say what the
+  panel is aimed at...") and `main` was force-pushed over it. Anything that
+  wants the original office firmware is on that branch, not in the reflog.
 
 ## Verify before saying something works
 
