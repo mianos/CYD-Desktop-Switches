@@ -46,8 +46,9 @@ no Mac checkout.
 freenove, office and sunton, each from its own generated sdkconfig. The sunton
 one compiled for the first time when the switch was added; it has still never run.
 
-**All three panels run `839f99e`** (the comment/C++ cleanup, 2026-12-01) and were
-checked afterwards: `bedroom` and `tjbed` report `touch_cal: "fitted"`, so their
+**All three panels run `e158744`** (the comment/C++ cleanup, 2026-12-01; the
+commits since `839f99e` touched only docs, so the images differ only in the
+version they report) and were checked afterwards: `bedroom` and `tjbed` report `touch_cal: "fitted"`, so their
 NVS calibrations survived the OTA and the new `readTouch()`; `office` reports
 `"board"` (header ranges, never fitted on that glass) and its camera meter keeps
 publishing. Flashing is per panel — `BOARD=` picks the image, the host picks the
