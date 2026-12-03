@@ -35,6 +35,11 @@ struct Settings : SettingsBase {
     int brightFloor = 6;   // %
     int lightPollS  = 1;   // seconds between light samples
 
+    // Night window, minutes after midnight; nightFrom == nightTo disables it.
+    int nightFrom  = 1290;  // 21:30
+    int nightTo    = 420;   // 07:00
+    int nightLevel = 6;     // %
+
     explicit Settings(NvsStorageManager& nvs) : SettingsBase(nvs) {
         field("mqtt_server",  mqttServer);
         field("mqtt_port",    mqttPort);
@@ -45,6 +50,9 @@ struct Settings : SettingsBase {
         field("bright_ceil",  brightCeil);
         field("bright_floor", brightFloor);
         field("light_poll_s", lightPollS);
+        field("night_from",   nightFrom);
+        field("night_to",     nightTo);
+        field("night_level",  nightLevel);
         load();
     }
 };

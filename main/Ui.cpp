@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <optional>
@@ -114,6 +115,11 @@ constexpr int kCompactW = 104;
 
 constexpr int kGap = 8;
 constexpr int kStatusH = 38;
+
+// The gear in the status bar is the way into the second page from the glass.
+constexpr int kGearCx = 15;
+constexpr int kGearR = 6;
+constexpr int kGearBox = 12;  // half-width of its hit box
 
 // Reserved for the clock; auto rows share what is left.
 constexpr int kFooterH = 26;
@@ -244,6 +250,19 @@ void disc(int cx, int cy, int r, uint16_t color) {
       if (dx * dx + dy * dy <= r * r + r) plot(cx + dx, cy + dy, color);
 }
 
+// Ring with eight teeth: the settings gear, drawn rather than glyph'd because
+// the font carries no icons.
+void drawGear(int cx, int cy, int r, uint16_t color, uint16_t bg) {
+  disc(cx, cy, r, color);
+  disc(cx, cy, r - 3, bg);
+  for (int i = 0; i < 8; i++) {
+    const float a = static_cast<float>(i) * 3.14159265f / 4.0f;
+    const int tx = cx + static_cast<int>(lroundf((r + 1) * cosf(a)));
+    const int ty = cy + static_cast<int>(lroundf((r + 1) * sinf(a)));
+    rect(tx - 1, ty - 1, 2, 2, color);
+  }
+}
+
 // Baseline that puts `face`'s line box in the middle of rows [y, y + h).
 int centredBaseline(const font::Face& face, int y, int h) {
   return y + h / 2 + face.ascent - face.lineHeight / 2;
@@ -360,6 +379,7 @@ void drawScene() {
   rect(0, 0, board::kWidth, kStatusH, rgb565(17, 19, 32));
   rect(0, 0, board::kWidth, 1, rgb565(40, 44, 70));           // top highlight
   rect(0, kStatusH - 1, board::kWidth, 1, rgb565(5, 6, 12));  // bottom rule
+  drawGear(kGearCx, kStatusH / 2, kGearR, rgb565(126, 134, 158), rgb565(17, 19, 32));
 
   const uint16_t labelCol = rgb565(150, 158, 186);
   const uint16_t ledOk = rgb565(30, 220, 110), ledBad = rgb565(255, 80, 90);
@@ -388,7 +408,7 @@ void drawScene() {
   }
 
   // Tracked and muted, truncated so it never reaches the dots.
-  const int accentX = kGap + 4;
+  const int accentX = kGearCx + kGearR + 9;
   rect(accentX, (kStatusH - 16) / 2, 3, 16, rgb565(0, 150, 255));
 
   constexpr int kTracking = 2;
@@ -590,6 +610,11 @@ void beginCalibration() {
 
 // Record one press and move on, or finish and fit.
 void calibrationPress(uint16_t rawX, uint16_t rawY) {
+  // The page is easy to brush; only a press near the target counts.
+  const auto [sx, sy] = touchToScreen(rawX, rawY);
+  const auto [tx, ty] = calTarget(s_calPoint);
+  if (std::abs(sx - tx) > 60 || std::abs(sy - ty) > 60) return;
+
   s_calRaw[s_calPoint][0] = rawX;
   s_calRaw[s_calPoint][1] = rawY;
   ESP_LOGI(TAG, "cal point %d raw=(%u,%u)", s_calPoint + 1, rawX, rawY);
@@ -750,6 +775,8 @@ void run() {
   }
 
   bool dirty = true;  // render once at startup
+  TickType_t pressStart = 0;
+  bool longDone = true;
   uint32_t previewSeq = 0;
   bool wasPressed = false;
   bool wasBoot = false;
@@ -782,14 +809,37 @@ void run() {
     }
     wasBoot = bootDown;
 
+    const bool gearHit =
+        (x >= kGearCx - kGearBox && x <= kGearCx + kGearBox && y < kStatusH);
+
     if (pressed && !wasPressed) {
+      pressStart = xTaskGetTickCount();
+      longDone = false;
       if (s_calState == CalState::active) {
         calibrationPress(rawX, rawY);
       } else if (s_calState == CalState::off) {
-        ESP_LOGI(TAG, "tap raw=(%u,%u) -> screen=(%d,%d) s=%u", rawX, rawY, x, y, static_cast<unsigned>(strength));
-        handleTap(x, y);
+        if (gearHit) {
+          beginCalibration();
+        } else {
+          ESP_LOGI(TAG, "tap raw=(%u,%u) -> screen=(%d,%d) s=%u", rawX, rawY, x, y, static_cast<unsigned>(strength));
+          handleTap(x, y);
+        }
+        dirty = true;
+      } else if (gearHit) {
+        s_calState = CalState::off;  // finished page: the gear goes back
         dirty = true;
       }
+    }
+
+    // Hold opens the page, and hold leaves it; BOOT still does both.
+    if (pressed && !longDone && (xTaskGetTickCount() - pressStart) > pdMS_TO_TICKS(900)) {
+      longDone = true;
+      if (s_calState == CalState::off && y < kStatusH) {
+        beginCalibration();
+      } else if (s_calState != CalState::off) {
+        s_calState = CalState::off;
+      }
+      dirty = true;
     }
     wasPressed = pressed;
 

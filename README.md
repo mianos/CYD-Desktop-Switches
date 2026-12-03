@@ -156,11 +156,37 @@ NVS, via `cmnd/<name>/settings`:
 
 ```json
 {"sensor_name": "bedroom", "auto_dim": 1, "bright_ceil": 80,
- "bright_floor": 12, "light_poll_s": 30}
+ "bright_floor": 12, "light_poll_s": 30,
+ "night_from": 1290, "night_to": 420, "night_level": 6}
 ```
 
 `auto_dim: 0` pins the glass at `bright_ceil`. The name is also the hostname and
 topic base and is capped at 32 characters.
+
+## Night dimming
+
+Three things decide the backlight, in this order: a forced level, the night
+window, a pinned ceiling (`auto_dim: 0`), and otherwise the light meter between
+`bright_floor` and `bright_ceil`.
+
+The night window is in minutes after midnight, so all three panels dim together
+at 21:30 and come back at 07:00 with no broker and no schedules in the way:
+
+```json
+{"night_from": 1290, "night_to": 420, "night_level": 6}
+```
+
+`night_from == night_to` turns it off. For anything one-off, force a level and
+hand it back:
+
+```bash
+mosquitto_pub -t cmnd/bedroom/brightness -m '{"level": 4}'
+mosquitto_pub -t cmnd/bedroom/brightness -m '{"level": -1}'
+```
+
+The level applied and which rule chose it (`auto`, `night`, `ceil`, `forced`) go
+to `stat/<name>/bright` on every change, so automation can watch instead of
+guess.
 
 ## Health
 
@@ -171,6 +197,12 @@ up there in one request. `GET /firmware` reports the running version (the git
 describe of the build), its build time and which OTA slot it came from.
 
 ## Touch calibration
+
+The gear at the left of the status bar opens the calibration page, and so does
+holding the status bar for a second; holding anywhere on that page leaves it.
+BOOT (GPIO 0) still does both, which is the way in if the glass is far enough out
+that the gear cannot be hit. A press is only counted when it lands near the
+target, so brushing the page does not consume a corner.
 
 Two layers. Each header carries the measured raw ranges for that glass
 (`kTouchRawXMin` … in `main/boards/*.h`), which is what a board runs on when it

@@ -1,5 +1,6 @@
 // Bedside control panel: UI from JSON, credentials and config in NVS.
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <cstdio>
@@ -150,23 +151,68 @@ esp_err_t handleSettings(MqttClient*, const std::string&, const JsonWrapper& doc
   return ESP_OK;
 }
 
-// 3-point deadband: below what anyone notices, above the frame-to-frame wander.
 int s_appliedBrightness = -1;
+int s_forcedLevel = -1;  // cmnd/<name>/brightness, -1 = follow the night window
+std::string s_lastSource;
 
+// Minutes after midnight, or -1 until SNTP has set the clock.
+int minuteOfDay() {
+    const time_t now = time(nullptr);
+    if (now < 1600000000) return -1;
+    struct tm t {};
+    localtime_r(&now, &t);
+    return t.tm_hour * 60 + t.tm_min;
+}
+
+bool inNightWindow(const Settings& s) {
+    const int m = minuteOfDay();
+    if (m < 0 || s.nightFrom == s.nightTo) return false;
+    return s.nightFrom < s.nightTo ? (m >= s.nightFrom && m < s.nightTo)
+                                   : (m >= s.nightFrom || m < s.nightTo);
+}
+
+// One place that decides the backlight: a forced level, the night window, a
+// pinned ceiling, or the light sensor, in that order.
 void applyAutoBrightness() {
     if (!g_settings) return;
-    if (!g_settings->autoDim) {
-        if (s_appliedBrightness != g_settings->brightCeil) {
-            s_appliedBrightness = g_settings->brightCeil;
-            display::setBrightness(g_settings->brightCeil);
-        }
-        return;
+    const Settings& s = *g_settings;
+    int want = 0;
+    std::string source;
+    if (s_forcedLevel >= 0) {
+        want = s_forcedLevel;
+        source = "forced";
+    } else if (inNightWindow(s)) {
+        want = std::clamp(s.nightLevel, 1, 100);
+        source = "night";
+    } else if (!s.autoDim) {
+        want = s.brightCeil;
+        source = "ceil";
+    } else {
+        want = lightsensor::brightnessFor(s.brightFloor, s.brightCeil);
+        source = "auto";
+        // The sensor wanders a percent or two even with the room unchanged.
+        if (s_lastSource == "auto" && abs(want - s_appliedBrightness) < 3) return;
     }
-    const int want = lightsensor::brightnessFor(g_settings->brightFloor, g_settings->brightCeil);
-    if (s_appliedBrightness < 0 || abs(want - s_appliedBrightness) >= 3) {
-        s_appliedBrightness = want;
-        display::setBrightness(want);
+    if (want == s_appliedBrightness && source == s_lastSource) return;
+    s_appliedBrightness = want;
+    s_lastSource = source;
+    display::setBrightness(want);
+    if (g_mqtt) {
+        JsonWrapper doc;
+        doc.AddItem("level", want);
+        doc.AddItem("source", source);
+        g_mqtt->publish("stat/" + g_settings->sensorName + "/bright", doc.ToString());
     }
+}
+
+// cmnd/<name>/brightness {"level": 0-100} forces a level until {"level": -1},
+// which hands the glass back to the night window and the light sensor.
+esp_err_t handleBrightness(MqttClient*, const std::string&, const JsonWrapper& doc, void*) {
+    int level = -1;
+    doc.GetField("level", level);
+    s_forcedLevel = std::clamp(level, -1, 100);
+    applyAutoBrightness();
+    return ESP_OK;
 }
 
 // cmnd/<name>/ota {"url": ...}: pull an image; rollback still applies.
@@ -503,6 +549,8 @@ extern "C" void app_main(void) {
   mqtt.registerHandler(base + "config", std::regex(base + "config"), handleUiConfig, nullptr);
   mqtt.registerHandler(base + "ota", std::regex(base + "ota"), handleOta, nullptr);
   mqtt.registerHandler(base + "cam", std::regex(base + "cam"), handleCam, nullptr);
+  mqtt.registerHandler(base + "brightness", std::regex(base + "brightness"),
+                       handleBrightness, nullptr);
   mqtt.start();
 
   xTaskCreate(mqttMonitorTask, "mqtt_mon", 4096, &mqtt, 5, nullptr);

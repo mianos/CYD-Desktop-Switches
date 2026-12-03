@@ -46,14 +46,24 @@ no Mac checkout.
 freenove, office and sunton, each from its own generated sdkconfig. The sunton
 one compiled for the first time when the switch was added; it has still never run.
 
-**All three panels run `e158744`** (the comment/C++ cleanup, 2026-12-01; the
-commits since `839f99e` touched only docs, so the images differ only in the
-version they report) and were checked afterwards: `bedroom` and `tjbed` report `touch_cal: "fitted"`, so their
-NVS calibrations survived the OTA and the new `readTouch()`; `office` reports
-`"board"` (header ranges, never fitted on that glass) and its camera meter keeps
-publishing. Flashing is per panel — `BOARD=` picks the image, the host picks the
-unit — so "did you flash them" has three answers and this is the record of all
-three.
+**All three panels run the night-window build** (2026-12-03) and were checked
+afterwards: `bedroom` and `tjbed` report `touch_cal: "fitted"`, so their NVS
+calibrations survive the OTA; `office` reports `"board"` (header ranges, never
+fitted on that glass) and its camera meter keeps publishing. Flashing is per
+panel — `BOARD=` picks the image, the host picks the unit — so "did you flash
+them" has three answers and this is the record of all three.
+
+**Night dimming is panel-local, not in Node-RED.** `night_from` / `night_to`
+(minutes after midnight, defaults 21:30-07:00) and `night_level` (6 %) beat the
+light meter; `cmnd/<name>/brightness {"level": n}` forces a level and `-1` hands
+it back. Every change publishes to `stat/<name>/bright` with the rule that chose
+it. The Freenove has no light sensor, so for that panel this is the only thing
+that dims it at all.
+
+**The second page is reachable from the glass.** A gear at the left of the
+status bar, or holding the status bar for a second, opens touch calibration;
+holding anywhere on that page leaves it. BOOT still does both, so a panel whose
+touch is far enough out to miss the gear can still be recovered.
 
 **The bedroom CYD is in service as `bedroom` on `131.84.1.105`:** display, touch
 (button hit testing), the LDR light meter and auto-dim, Wi-Fi provisioning, MQTT
