@@ -46,12 +46,13 @@ no Mac checkout.
 freenove, office and sunton, each from its own generated sdkconfig. The sunton
 one compiled for the first time when the switch was added; it has still never run.
 
-**All three panels run the night-window build** (2026-12-03) and were checked
-afterwards: `bedroom` and `tjbed` report `touch_cal: "fitted"`, so their NVS
-calibrations survive the OTA; `office` reports `"board"` (header ranges, never
-fitted on that glass) and its camera meter keeps publishing. Flashing is per
-panel — `BOARD=` picks the image, the host picks the unit — so "did you flash
-them" has three answers and this is the record of all three.
+**All three panels run `02a3b35`** (settings page, 2026-12-03) and all three now
+report `touch_cal: "fitted"`, so every glass has a calibration in NVS and the gear
+path has been used on each. Flashing is per panel — `BOARD=` picks the image, the
+host picks the unit — so "did you flash them" has three answers and this is the
+record of all three. Brightness overrides are RAM-only: every reflash returns the
+panels to the window and the light sensor, which is why the night stint has to be
+re-sent after a deploy.
 
 **Night dimming is panel-local, not in Node-RED.** `night_from` / `night_to`
 (minutes after midnight, defaults 21:30-07:00) and `night_level` (6 %) beat the
