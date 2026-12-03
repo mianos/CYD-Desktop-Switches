@@ -324,14 +324,21 @@ void init() {
            board::kWidth, board::kHeight, s_touchReady ? "ok" : "missing");
 }
 
+int s_brightness = 0;
+
 void setBrightness(int percent) {
   if (percent < 0) percent = 0;
   if (percent > 100) percent = 100;
+  s_brightness = percent;
   // Gamma 2.2: the backlight is linear in duty, the eye is not.
   const float scaled = std::pow(percent / 100.0f, 2.2f);
   ledc_set_duty(LEDC_LOW_SPEED_MODE, kBlChannel,
                 static_cast<uint32_t>(scaled * kDutyMax + 0.5f));
   ledc_update_duty(LEDC_LOW_SPEED_MODE, kBlChannel);
+}
+
+int currentBrightness() {
+  return s_brightness;
 }
 
 void setLed(uint8_t r, uint8_t g, uint8_t b) {

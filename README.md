@@ -212,13 +212,27 @@ describe of the build), its build time and which OTA slot it came from.
 
 ## Touch calibration
 
-The gear sits just after the device name in the status bar and opens the
-calibration page; holding the status bar for a second does the same. The gear is
-drawn in the same place on the calibration page, and tapping it there returns
-without a trip to the back of the board. BOOT (GPIO 0) still does both, which is
-the way in if the glass is far enough out that the gear cannot be hit. A press is
-only counted when it lands near the target, so brushing the page does not
-consume a corner.
+Calibration is reached from the settings page: gear, then CALIBRATE TOUCH, then
+four presses. It returns to the panel by itself when the fourth lands, so there
+is no exit button to find, and a failed fit says so and offers another go.
+BOOT (GPIO 0) starts the same thing directly, which is the way in if the touch is
+far enough out that the gear cannot be hit. A press only counts when it lands
+near the target, so brushing the page does not consume a corner.
+
+## Settings page
+
+The gear after the device name opens it, and holding the status bar does too.
+
+- **Brightness slider** — sets the level now, by publishing to the panel's own
+  `cmnd/<name>/brightness`, so there is one implementation of the rule and the
+  page behaves exactly like a remote.
+- **NIGHT** — the manual night from above; lit while it is on.
+- **AUTO** — drops both the forced level and the manual night.
+- **CALIBRATE TOUCH** — the four-point fit.
+- **BACK** — returns; a hold anywhere also does.
+
+Everything on the page is a publish to `cmnd/<name>/...`, so a panel configured
+offline still shows the page and simply does nothing until MQTT is back.
 
 Two layers. Each header carries the measured raw ranges for that glass
 (`kTouchRawXMin` … in `main/boards/*.h`), which is what a board runs on when it

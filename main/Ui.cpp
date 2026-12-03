@@ -133,7 +133,8 @@ uint16_t* s_fb = nullptr;  // band buffer
 int s_bandY0 = 0, s_bandY1 = 0;
 
 MqttClient* s_mqtt = nullptr;
-std::string s_tapTopic;  // latency instrumentation, see handleTap()
+std::string s_tapTopic;
+std::string s_baseTopic;  // latency instrumentation, see handleTap()
 std::atomic<bool>* s_wifiUp = nullptr;
 std::atomic<bool>* s_mqttUp = nullptr;
 
@@ -558,8 +559,14 @@ std::optional<Affine> fitAffine(const Corners& raw, const Corners& scr) {
 }
 
 // --- Calibration page ---------------------------------------------------------
+enum class Page { panel, settings, calibration };
 enum class CalState { off, active, done, failed };
 CalState s_calState = CalState::off;
+Page s_page = Page::panel;
+TickType_t s_calReturnAt = 0;
+int s_setLevel = 50;
+bool s_nightOn = false;
+bool s_dragging = false;
 int s_calPoint = 0;
 Corners s_calRaw{};
 
@@ -571,8 +578,6 @@ Point calTarget(int i) {
 void drawCalPage() {
   fill(rgb565(8, 9, 14));
   const int w = board::kWidth, h = board::kHeight;
-  // Same place as on the panel page, so leaving needs no trip to the back.
-  drawGear(s_gearCx, kStatusH / 2, kGearR, rgb565(126, 134, 158), rgb565(8, 9, 14));
 
   if (s_calState == CalState::active) {
     const auto [tx, ty] = calTarget(s_calPoint);
@@ -583,15 +588,15 @@ void drawCalPage() {
     char msg[48];
     snprintf(msg, sizeof msg, "Touch target %d of 4", s_calPoint + 1);
     drawTextAt(font::mid, (w - textW(font::mid, msg)) / 2, h / 2 - 40, msg, rgb565(255, 255, 255));
-    const char* sub = "press the dot; the gear leaves";
+    const char* sub = "press the dot, then release";
     drawTextAt(font::small, (w - textW(font::small, sub)) / 2, h / 2 - 10, sub,
                rgb565(150, 155, 175));
     return;
   }
 
   const char* big = (s_calState == CalState::done) ? "Calibrated" : "Calibration failed";
-  const char* sub = (s_calState == CalState::done) ? "tap the gear to return"
-                                             : "tap the gear to try again";
+  const char* sub = (s_calState == CalState::done) ? "back to the panel"
+                                             : "tap to try again";
   drawTextAt(font::big, (w - textW(font::big, big)) / 2, h / 2 - 20, big,
              (s_calState == CalState::done) ? rgb565(90, 220, 120) : rgb565(255, 120, 120));
   drawTextAt(font::small, (w - textW(font::small, sub)) / 2, h / 2 + 20, sub,
@@ -608,10 +613,126 @@ void renderCal() {
 }
 
 void beginCalibration() {
+  s_page = Page::calibration;
   s_calState = CalState::active;
   s_calPoint = 0;
   ESP_LOGW(TAG, "touch calibration started");
   renderCal();
+}
+
+// --- Settings page ------------------------------------------------------------
+struct Rect {
+  int x, y, w, h;
+};
+
+Rect backRect() { return {board::kWidth - 96, 6, 84, 30}; }
+Rect trackRect() { return {24, board::kHeight * 2 / 5, board::kWidth - 48, 12}; }
+Rect nightRect() {
+  return {24, board::kHeight * 5 / 8, board::kWidth / 2 - 32, board::kHeight / 7};
+}
+Rect autoRect() {
+  return {board::kWidth / 2 + 8, board::kHeight * 5 / 8, board::kWidth / 2 - 32,
+          board::kHeight / 7};
+}
+Rect calRect() {
+  return {24, board::kHeight * 5 / 8 + board::kHeight / 7 + 10, board::kWidth - 48,
+          board::kHeight / 7};
+}
+
+bool hit(int x, int y, const Rect& r) { return inBox(x, y, r.x, r.y, r.w, r.h); }
+
+void drawButton(const Rect& r, const char* label, bool lit) {
+  rect(r.x, r.y, r.w, r.h, lit ? rgb565(0, 130, 60) : rgb565(28, 30, 50));
+  frame(r.x, r.y, r.w, r.h, lit ? rgb565(0, 255, 0) : rgb565(90, 92, 120));
+  drawTextAt(font::small, r.x + (r.w - textW(font::small, label)) / 2,
+             centredBaseline(font::small, r.y, r.h), label,
+             lit ? rgb565(0, 255, 0) : rgb565(198, 205, 228));
+}
+
+// The page drives the panel through its own command topics, the same ones a
+// remote uses, so there is one implementation of each rule.
+void sendSelf(const char* topic, const std::string& payload) {
+  if (s_mqtt && !s_baseTopic.empty()) s_mqtt->publish(s_baseTopic + topic, payload);
+}
+
+void setLevelFromX(int x) {
+  const Rect t = trackRect();
+  int level = static_cast<int>(lroundf((x - t.x) * 100.0f / static_cast<float>(t.w)));
+  level = std::clamp(level, 1, 100);
+  if (std::abs(level - s_setLevel) < 2) return;
+  s_setLevel = level;
+  char buf[24];
+  snprintf(buf, sizeof buf, "{\"level\":%d}", level);
+  sendSelf("brightness", buf);
+}
+
+void drawSettingsPage() {
+  fill(rgb565(10, 11, 24));
+  const int w = board::kWidth;
+  drawTextAt(font::mid, 24, 18, "Settings", rgb565(198, 205, 228));
+  drawButton(backRect(), "BACK", false);
+
+  const Rect t = trackRect();
+  if (!s_dragging) s_setLevel = display::currentBrightness();
+
+  char value[8];
+  snprintf(value, sizeof value, "%d%%", s_setLevel);
+  drawTextAt(font::small, 24, t.y - 24, "Brightness", rgb565(150, 158, 186));
+  drawTextAt(font::small, w - 24 - textW(font::small, value), t.y - 24, value,
+             rgb565(198, 205, 228));
+
+  rect(t.x, t.y, t.w, t.h, rgb565(28, 30, 50));
+  const int knob = t.x + t.w * s_setLevel / 100;
+  rect(t.x, t.y, knob - t.x, t.h, rgb565(0, 150, 255));
+  disc(knob, t.y + t.h / 2, 9, rgb565(198, 205, 228));
+
+  drawButton(nightRect(), s_nightOn ? "NIGHT ON" : "NIGHT", s_nightOn);
+  drawButton(autoRect(), "AUTO", false);
+  drawButton(calRect(), "CALIBRATE TOUCH", false);
+}
+
+void settingsTap(int x, int y) {
+  if (hit(x, y, backRect())) {
+    s_page = Page::panel;
+    return;
+  }
+  const Rect t = trackRect();
+  if (y >= t.y - 18 && y <= t.y + t.h + 18 && x >= t.x - 10 && x <= t.x + t.w + 10) {
+    s_dragging = true;
+    setLevelFromX(x);
+    return;
+  }
+  if (hit(x, y, nightRect())) {
+    if (s_nightOn) {
+      s_nightOn = false;
+      sendSelf("night", "{\"on\":false}");
+    } else {
+      // Night outranks the slider, so drop the forced level first.
+      sendSelf("brightness", "{\"level\":-1}");
+      sendSelf("night", "{\"on\":true}");
+      s_nightOn = true;
+    }
+    return;
+  }
+  if (hit(x, y, autoRect())) {
+    s_nightOn = false;
+    sendSelf("night", "{\"on\":false}");
+    sendSelf("brightness", "{\"level\":-1}");
+    return;
+  }
+  if (hit(x, y, calRect())) {
+    s_page = Page::calibration;
+    beginCalibration();
+  }
+}
+
+void renderSettings() {
+  for (int band = 0; band < board::kHeight; band += kBandH) {
+    s_bandY0 = band;
+    s_bandY1 = (band + kBandH < board::kHeight) ? band + kBandH : board::kHeight;
+    drawSettingsPage();
+    display::flush(s_bandY0, s_bandY1, s_fb);
+  }
 }
 
 // Record one press and move on, or finish and fit.
@@ -634,6 +755,7 @@ void calibrationPress(uint16_t rawX, uint16_t rawY) {
   Corners scr{};
   for (int i = 0; i < 4; i++) scr[i] = calTarget(i);
   const auto fitted = fitAffine(s_calRaw, scr);
+  s_calReturnAt = xTaskGetTickCount() + pdMS_TO_TICKS(1500);
   if (fitted && saveCal(*fitted)) {
     s_cal = *fitted;
     s_calState = CalState::done;
@@ -748,8 +870,10 @@ void registerStateHandlers() {
 }  // namespace
 
 void init(const cfg::UiConfig& config, MqttClient* mqtt,
-          std::atomic<bool>* wifiUp, std::atomic<bool>* mqttUp, std::string tapTopic) {
+          std::atomic<bool>* wifiUp, std::atomic<bool>* mqttUp, std::string tapTopic,
+          std::string baseTopic) {
   s_tapTopic = std::move(tapTopic);
+  s_baseTopic = std::move(baseTopic);
   s_cfg = config;
   s_mqtt = mqtt;
   s_wifiUp = wifiUp;
@@ -799,19 +923,16 @@ void run() {
 
     const auto [x, y] = touchToScreen(rawX, rawY);
 
-    // Enter or leave calibration; a release is required between presses.
+    // BOOT still calibrates from anywhere, and leaves calibration.
     const bool bootDown = gpio_get_level(board::kBootButton) == 0;
     if (bootDown && !wasBoot) {
-      if (s_calState == CalState::off) {
-        beginCalibration();
-      } else if (s_calState != CalState::active) {
-        s_calState = CalState::off;  // back to the panel
-        dirty = true;
-      } else {
-        ESP_LOGW(TAG, "touch calibration abandoned");
+      if (s_page == Page::calibration) {
+        s_page = Page::panel;
         s_calState = CalState::off;
-        dirty = true;
+      } else {
+        beginCalibration();
       }
+      dirty = true;
     }
     wasBoot = bootDown;
 
@@ -821,32 +942,50 @@ void run() {
     if (pressed && !wasPressed) {
       pressStart = xTaskGetTickCount();
       longDone = false;
-      if (s_calState == CalState::active) {
-        if (gearHit) {
-          s_calState = CalState::off;  // abandon without saving
-        } else {
+      dirty = true;
+      if (s_page == Page::calibration) {
+        if (s_calState == CalState::active) {
           calibrationPress(rawX, rawY);
-        }
-      } else if (s_calState == CalState::off) {
-        if (gearHit) {
+        } else if (s_calState == CalState::failed) {
+          s_calState = CalState::off;  // nothing saved; the page reopens fresh
           beginCalibration();
-        } else {
-          ESP_LOGI(TAG, "tap raw=(%u,%u) -> screen=(%d,%d) s=%u", rawX, rawY, x, y, static_cast<unsigned>(strength));
-          handleTap(x, y);
         }
-        dirty = true;
+      } else if (s_page == Page::settings) {
+        s_dragging = false;
+        settingsTap(x, y);
       } else if (gearHit) {
-        s_calState = CalState::off;  // finished page: the gear goes back
-        dirty = true;
+        s_page = Page::settings;
+        s_setLevel = display::currentBrightness();
+      } else {
+        ESP_LOGI(TAG, "tap raw=(%u,%u) -> screen=(%d,%d) s=%u", rawX, rawY, x, y,
+                 static_cast<unsigned>(strength));
+        handleTap(x, y);
       }
     }
+    if (pressed && s_dragging && s_page == Page::settings) {
+      setLevelFromX(x);
+      dirty = true;
+    }
+    if (!pressed) s_dragging = false;
 
-    // Hold opens the page, and hold leaves it; BOOT still does both.
+    // A finished calibration leaves by itself, so the page needs no exit.
+    if (s_page == Page::calibration && s_calState != CalState::active &&
+        s_calReturnAt != 0 &&
+        static_cast<int32_t>(xTaskGetTickCount() - s_calReturnAt) >= 0) {
+      s_calReturnAt = 0;
+      s_calState = CalState::off;
+      s_page = Page::panel;
+      dirty = true;
+    }
+
+    // Holding the status bar also opens settings; holding a page leaves it.
     if (pressed && !longDone && (xTaskGetTickCount() - pressStart) > pdMS_TO_TICKS(900)) {
       longDone = true;
-      if (s_calState == CalState::off && y < kStatusH) {
-        beginCalibration();
-      } else if (s_calState != CalState::off) {
+      if (s_page == Page::panel && y < kStatusH) {
+        s_page = Page::settings;
+        s_setLevel = display::currentBrightness();
+      } else if (s_page != Page::panel) {
+        s_page = Page::panel;
         s_calState = CalState::off;
       }
       dirty = true;
@@ -912,7 +1051,13 @@ void run() {
 
     // No periodic redraw: only when something changed.
     if (dirty) {
-      if (s_calState == CalState::off) render(); else renderCal();
+      if (s_page == Page::settings) {
+        renderSettings();
+      } else if (s_page == Page::calibration) {
+        renderCal();
+      } else {
+        render();
+      }
       dirty = false;
     }
 

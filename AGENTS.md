@@ -63,12 +63,13 @@ stops dimming. `cmnd/panels/night {"on":true}` holds the night level until
 `night_to` comes round, and every panel listens on that broadcast topic as well
 as on `cmnd/<name>/...`.
 
-**The second page is reachable from the glass.** A gear just after the device
-name, or holding the status bar for a second, opens touch calibration, and the
-same gear is drawn in the same place on that page to leave it — the on-screen
-text says so, because BOOT is unreachable once the panel is mounted. BOOT still
-does both, so a panel whose touch is far enough out to miss the gear can still be
-recovered.
+**The second page is a settings page, reachable from the glass.** The gear just
+after the device name (or holding the status bar) opens it: brightness slider,
+NIGHT, AUTO, CALIBRATE TOUCH, BACK. It drives the panel by publishing to its own
+`cmnd/<name>/brightness` and `cmnd/<name>/night`, so the page and a remote go
+through one implementation. Calibration returns by itself after the fourth
+press; BOOT still starts it directly, which is the only way in on a panel whose
+touch is too far out to hit the gear.
 
 **The bedroom CYD is in service as `bedroom` on `131.84.1.105`:** display, touch
 (button hit testing), the LDR light meter and auto-dim, Wi-Fi provisioning, MQTT

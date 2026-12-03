@@ -9,6 +9,7 @@ namespace display {
 void init();
 
 void setBrightness(int percent);               // 0-100
+int currentBrightness();
 void setLed(uint8_t r, uint8_t g, uint8_t b);  // no-op without an RGB LED
 
 // Sends band [y0, y1) of a board::kWidth-wide RGB565 buffer and waits for the

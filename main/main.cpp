@@ -602,7 +602,8 @@ extern "C" void app_main(void) {
            static_cast<unsigned>(esp_get_free_heap_size()));
   xTaskCreate(otaVerifyTask, "ota_verify", 4096, nullptr, 4, nullptr);
 
-  ui::init(uiCfg, &mqtt, &s_wifiUp, &s_mqttUp, "stat/" + settings.sensorName + "/TAP");
+  ui::init(uiCfg, &mqtt, &s_wifiUp, &s_mqttUp, "stat/" + settings.sensorName + "/TAP",
+           "cmnd/" + settings.sensorName + "/");
 
   // Publishes for automation and drives the backlight; a missing sensor is fine.
   // Captures nothing: a capture of the statics trips -Werror.
