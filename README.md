@@ -212,11 +212,13 @@ describe of the build), its build time and which OTA slot it came from.
 
 ## Touch calibration
 
-The gear at the left of the status bar opens the calibration page, and so does
-holding the status bar for a second; holding anywhere on that page leaves it.
-BOOT (GPIO 0) still does both, which is the way in if the glass is far enough out
-that the gear cannot be hit. A press is only counted when it lands near the
-target, so brushing the page does not consume a corner.
+The gear sits just after the device name in the status bar and opens the
+calibration page; holding the status bar for a second does the same. The gear is
+drawn in the same place on the calibration page, and tapping it there returns
+without a trip to the back of the board. BOOT (GPIO 0) still does both, which is
+the way in if the glass is far enough out that the gear cannot be hit. A press is
+only counted when it lands near the target, so brushing the page does not
+consume a corner.
 
 Two layers. Each header carries the measured raw ranges for that glass
 (`kTouchRawXMin` … in `main/boards/*.h`), which is what a board runs on when it

@@ -117,9 +117,11 @@ constexpr int kGap = 8;
 constexpr int kStatusH = 38;
 
 // The gear in the status bar is the way into the second page from the glass.
-constexpr int kGearCx = 15;
 constexpr int kGearR = 6;
 constexpr int kGearBox = 12;  // half-width of its hit box
+// Drawn after the device name, so it sits where a finger lands easily rather
+// than against the edge; the calibration page puts it in the same place.
+int s_gearCx = 90;
 
 // Reserved for the clock; auto rows share what is left.
 constexpr int kFooterH = 26;
@@ -379,7 +381,6 @@ void drawScene() {
   rect(0, 0, board::kWidth, kStatusH, rgb565(17, 19, 32));
   rect(0, 0, board::kWidth, 1, rgb565(40, 44, 70));           // top highlight
   rect(0, kStatusH - 1, board::kWidth, 1, rgb565(5, 6, 12));  // bottom rule
-  drawGear(kGearCx, kStatusH / 2, kGearR, rgb565(126, 134, 158), rgb565(17, 19, 32));
 
   const uint16_t labelCol = rgb565(150, 158, 186);
   const uint16_t ledOk = rgb565(30, 220, 110), ledBad = rgb565(255, 80, 90);
@@ -407,13 +408,13 @@ void drawScene() {
     statusLeft = sunX - 8;
   }
 
-  // Tracked and muted, truncated so it never reaches the dots.
-  const int accentX = kGearCx + kGearR + 9;
+  // Tracked and muted, truncated so it never reaches the gear or the dots.
+  const int accentX = kGap + 4;
   rect(accentX, (kStatusH - 16) / 2, 3, 16, rgb565(0, 150, 255));
 
   constexpr int kTracking = 2;
   const int titleX = accentX + 9;
-  const int room = statusLeft - 12 - titleX;
+  const int room = statusLeft - 12 - titleX - (2 * kGearR + 14);
   std::string title = s_cfg.title;
   const font::Face* tf =
       textWTracked(font::mid, title, kTracking) <= room ? &font::mid : &font::small;
@@ -427,6 +428,9 @@ void drawScene() {
   title.resize(keep);
   drawTextTracked(*tf, titleX, centredBaseline(*tf, 0, kStatusH), title.c_str(),
                   rgb565(198, 205, 228), kTracking);
+
+  s_gearCx = std::min(titleX + tw + 12 + kGearR, statusLeft - 12 - kGearR);
+  drawGear(s_gearCx, kStatusH / 2, kGearR, rgb565(126, 134, 158), rgb565(17, 19, 32));
 
   // Filled when a toggle is on; flashed briefly for a momentary press.
   for (size_t i = 0; i < s_cfg.buttons.size(); i++) {
@@ -567,6 +571,8 @@ Point calTarget(int i) {
 void drawCalPage() {
   fill(rgb565(8, 9, 14));
   const int w = board::kWidth, h = board::kHeight;
+  // Same place as on the panel page, so leaving needs no trip to the back.
+  drawGear(s_gearCx, kStatusH / 2, kGearR, rgb565(126, 134, 158), rgb565(8, 9, 14));
 
   if (s_calState == CalState::active) {
     const auto [tx, ty] = calTarget(s_calPoint);
@@ -577,15 +583,15 @@ void drawCalPage() {
     char msg[48];
     snprintf(msg, sizeof msg, "Touch target %d of 4", s_calPoint + 1);
     drawTextAt(font::mid, (w - textW(font::mid, msg)) / 2, h / 2 - 40, msg, rgb565(255, 255, 255));
-    const char* sub = "press the dot, then release";
+    const char* sub = "press the dot; the gear leaves";
     drawTextAt(font::small, (w - textW(font::small, sub)) / 2, h / 2 - 10, sub,
                rgb565(150, 155, 175));
     return;
   }
 
   const char* big = (s_calState == CalState::done) ? "Calibrated" : "Calibration failed";
-  const char* sub = (s_calState == CalState::done) ? "press BOOT to return"
-                                             : "press BOOT to try again";
+  const char* sub = (s_calState == CalState::done) ? "tap the gear to return"
+                                             : "tap the gear to try again";
   drawTextAt(font::big, (w - textW(font::big, big)) / 2, h / 2 - 20, big,
              (s_calState == CalState::done) ? rgb565(90, 220, 120) : rgb565(255, 120, 120));
   drawTextAt(font::small, (w - textW(font::small, sub)) / 2, h / 2 + 20, sub,
@@ -810,13 +816,17 @@ void run() {
     wasBoot = bootDown;
 
     const bool gearHit =
-        (x >= kGearCx - kGearBox && x <= kGearCx + kGearBox && y < kStatusH);
+        (x >= s_gearCx - kGearBox && x <= s_gearCx + kGearBox && y < kStatusH);
 
     if (pressed && !wasPressed) {
       pressStart = xTaskGetTickCount();
       longDone = false;
       if (s_calState == CalState::active) {
-        calibrationPress(rawX, rawY);
+        if (gearHit) {
+          s_calState = CalState::off;  // abandon without saving
+        } else {
+          calibrationPress(rawX, rawY);
+        }
       } else if (s_calState == CalState::off) {
         if (gearHit) {
           beginCalibration();

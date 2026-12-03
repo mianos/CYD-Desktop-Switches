@@ -63,10 +63,12 @@ stops dimming. `cmnd/panels/night {"on":true}` holds the night level until
 `night_to` comes round, and every panel listens on that broadcast topic as well
 as on `cmnd/<name>/...`.
 
-**The second page is reachable from the glass.** A gear at the left of the
-status bar, or holding the status bar for a second, opens touch calibration;
-holding anywhere on that page leaves it. BOOT still does both, so a panel whose
-touch is far enough out to miss the gear can still be recovered.
+**The second page is reachable from the glass.** A gear just after the device
+name, or holding the status bar for a second, opens touch calibration, and the
+same gear is drawn in the same place on that page to leave it — the on-screen
+text says so, because BOOT is unreachable once the panel is mounted. BOOT still
+does both, so a panel whose touch is far enough out to miss the gear can still be
+recovered.
 
 **The bedroom CYD is in service as `bedroom` on `131.84.1.105`:** display, touch
 (button hit testing), the LDR light meter and auto-dim, Wi-Fi provisioning, MQTT
