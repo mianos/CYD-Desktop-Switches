@@ -188,6 +188,20 @@ The level applied and which rule chose it (`auto`, `night`, `ceil`, `forced`) go
 to `stat/<name>/bright` on every change, so automation can watch instead of
 guess.
 
+When it is night *now* and you want it to stay that way, ask for the night level
+until the window would next have ended — no schedule edit, and it expires by
+itself at `night_to`:
+
+```bash
+mosquitto_pub -t cmnd/panels/night -m '{"on": true}'    # every panel
+mosquitto_pub -t cmnd/bedroom/night -m '{"on": true}'   # just one
+mosquitto_pub -t cmnd/panels/night -m '{"on": false}'   # back to normal early
+```
+
+`cmnd/panels/...` is a broadcast: every panel subscribes to it as well as to its
+own name, so one publish covers the house. A panel button can publish the same
+payload if a physical "night" key is wanted.
+
 ## Health
 
 `GET /healthz` reports Wi-Fi/MQTT state, the broker in use, the config topic and

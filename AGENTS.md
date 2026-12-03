@@ -59,7 +59,9 @@ light meter; `cmnd/<name>/brightness {"level": n}` forces a level and `-1` hands
 it back. Every change publishes to `stat/<name>/bright` with the rule that chose
 it. A 30-second task calls the decision function, because the Freenove has no
 light sensor and nothing else would fire there — do not remove it, or that panel
-stops dimming.
+stops dimming. `cmnd/panels/night {"on":true}` holds the night level until
+`night_to` comes round, and every panel listens on that broadcast topic as well
+as on `cmnd/<name>/...`.
 
 **The second page is reachable from the glass.** A gear at the left of the
 status bar, or holding the status bar for a second, opens touch calibration;

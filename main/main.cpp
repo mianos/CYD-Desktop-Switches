@@ -154,6 +154,19 @@ esp_err_t handleSettings(MqttClient*, const std::string&, const JsonWrapper& doc
 int s_appliedBrightness = -1;
 int s_forcedLevel = -1;  // cmnd/<name>/brightness, -1 = follow the night window
 std::string s_lastSource;
+time_t s_nightUntil = 0;  // cmnd/<name>/night: night until this instant
+
+// The next time night_to comes round, so "night for the rest of the day" ends
+// when the window would have ended anyway.
+time_t nextNightEnd() {
+    const time_t now = time(nullptr);
+    if (now < 1600000000 || !g_settings) return now + 12 * 3600;
+    struct tm t {};
+    localtime_r(&now, &t);
+    int delta = g_settings->nightTo - (t.tm_hour * 60 + t.tm_min);
+    if (delta <= 0) delta += 24 * 60;
+    return now + delta * 60;
+}
 
 // Minutes after midnight, or -1 until SNTP has set the clock.
 int minuteOfDay() {
@@ -181,7 +194,7 @@ void applyAutoBrightness() {
     if (s_forcedLevel >= 0) {
         want = s_forcedLevel;
         source = "forced";
-    } else if (inNightWindow(s)) {
+    } else if (s_nightUntil > time(nullptr) || inNightWindow(s)) {
         want = std::clamp(s.nightLevel, 1, 100);
         source = "night";
     } else if (!s.autoDim) {
@@ -210,6 +223,16 @@ void brightnessTask(void*) {
         vTaskDelay(pdMS_TO_TICKS(30000));
         applyAutoBrightness();
     }
+}
+
+// cmnd/<name>/night {"on": true} holds the night level until the window would
+// next have ended; {"on": false} drops it early.
+esp_err_t handleNight(MqttClient*, const std::string&, const JsonWrapper& doc, void*) {
+    bool on = false;
+    doc.GetField("on", on);
+    s_nightUntil = on ? nextNightEnd() : 0;
+    applyAutoBrightness();
+    return ESP_OK;
 }
 
 // cmnd/<name>/brightness {"level": 0-100} forces a level until {"level": -1},
@@ -558,6 +581,11 @@ extern "C" void app_main(void) {
   mqtt.registerHandler(base + "cam", std::regex(base + "cam"), handleCam, nullptr);
   mqtt.registerHandler(base + "brightness", std::regex(base + "brightness"),
                        handleBrightness, nullptr);
+  mqtt.registerHandler(base + "night", std::regex(base + "night"), handleNight, nullptr);
+  // One publish for the whole house: every panel listens here as well as on its
+  // own name.
+  mqtt.registerHandler("cmnd/panels/night", std::regex("cmnd/panels/night"),
+                       handleNight, nullptr);
   mqtt.start();
 
   xTaskCreate(mqttMonitorTask, "mqtt_mon", 4096, &mqtt, 5, nullptr);
