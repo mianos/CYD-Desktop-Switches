@@ -57,8 +57,9 @@ them" has three answers and this is the record of all three.
 (minutes after midnight, defaults 21:30-07:00) and `night_level` (6 %) beat the
 light meter; `cmnd/<name>/brightness {"level": n}` forces a level and `-1` hands
 it back. Every change publishes to `stat/<name>/bright` with the rule that chose
-it. The Freenove has no light sensor, so for that panel this is the only thing
-that dims it at all.
+it. A 30-second task calls the decision function, because the Freenove has no
+light sensor and nothing else would fire there — do not remove it, or that panel
+stops dimming.
 
 **The second page is reachable from the glass.** A gear at the left of the
 status bar, or holding the status bar for a second, opens touch calibration;

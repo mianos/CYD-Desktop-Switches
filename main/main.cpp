@@ -205,6 +205,13 @@ void applyAutoBrightness() {
     }
 }
 
+void brightnessTask(void*) {
+    while (true) {
+        vTaskDelay(pdMS_TO_TICKS(30000));
+        applyAutoBrightness();
+    }
+}
+
 // cmnd/<name>/brightness {"level": 0-100} forces a level until {"level": -1},
 // which hands the glass back to the night window and the light sensor.
 esp_err_t handleBrightness(MqttClient*, const std::string&, const JsonWrapper& doc, void*) {
@@ -588,6 +595,9 @@ extern "C" void app_main(void) {
   if (lightsensor::init())
     xTaskCreate([](void* arg) { lightsensor::run(static_cast<const int*>(arg)); }, "light",
                 4096, &settings.lightPollS, 2, nullptr);
+  // Without a sensor nothing else calls this, and the night window still has to
+  // open and close.
+  xTaskCreate(brightnessTask, "bright", 4096, nullptr, 2, nullptr);
 
   ESP_LOGI(TAG, "bedroom panel started");
 
