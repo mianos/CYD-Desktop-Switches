@@ -149,6 +149,20 @@ with `{"IRHVAC":"Wrong Vendor, Mode or FanSpeed"}`. It wants the whole state
 every time — Vendor, Mode, Power, Temp, FanSpeed and SwingH — even for "off", and
 `On`/`Off` capitalised, not `ON`. `SwingH:"On"` is silently rewritten to `Auto`.
 
+**The office overhead is Node-RED's, not the panel's.** The LIGHT button only
+publishes `ON`/`OFF` to `cmnd/officelight/POWER`. The `office2 light control` flow
+lights the room for presence while it is dark outside, and a press opens a
+30-minute window in which the gate publishes nothing, so neither a radar
+"cleared" nor the outdoor reading crossing the threshold can undo it. A 30 s
+tick re-runs the decision at expiry, which is what still leaves an empty room
+dark. Exported as `nodered/office-light-control.json`.
+
+The gate answers on `cmnd/officelight/Power` — lowercase P. Tasmota matches the
+command case-insensitively, but MQTT topics are case-sensitive, so the gate's
+own traffic never arrives on the `cmnd/officelight/POWER` input that treats
+everything as a person. Without the split the gate re-opens its own window and
+the light never turns off.
+
 **Dashboard groups must be `width: "12"`.** The page is a 12-unit grid and groups
 wider or narrower than it do not stack: they land beside each other and the page
 reads as scattered. Full width puts each group on its own row, in `order`.
@@ -160,6 +174,12 @@ every mqtt-in in it goes deaf and every widget disappears from the dashboard,
 while the editor still shows them. Symptom to recognise: `inject` on a node in
 that tab returns "Not Found" while the same call works elsewhere. Check incoming
 node types with the MCP `get-node-info` before using one.
+
+**An mqtt-in node with `"inputs": 1` never subscribes.** Hand-written JSON picks
+it up from a copy-paste; the node loads without an error, the editor shows it
+wired, and it receives nothing while every other mqtt-in in the same tab works.
+Set `"inputs": 0`. A topic that arrives under `mosquitto_sub` but never reaches
+Node-RED is this, not the broker.
 
 **Do not poll aircon state with an empty `cmnd/irbed/IRHVAC`.** On this build an
 empty payload is rejected with `{"IRHVAC":"Wrong Vendor, Mode or FanSpeed"}`

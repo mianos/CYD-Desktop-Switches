@@ -1,0 +1,345 @@
+[
+  {
+    "id": "a7c8f0c5c0a2b3d1",
+    "type": "tab",
+    "label": "office2 light control",
+    "disabled": false,
+    "info": "Office overhead light: presence + outdoor lux, with a 30-minute manual override.\n\nInputs\n  tele/office2/radar   presence / cleared from the mmWave sensor.\n  tele/ldr/lux         outdoor lux; the threshold is retained on home/officelight/dark_lux.\n  cmnd/officelight/POWER  the panel button (and anything else a person uses).\n\nOutput\n  cmnd/officelight/Power  the gate's own commands. Lowercase P on purpose: Tasmota\n                          commands are case-insensitive but MQTT topics are not, which\n                          is what keeps the gate's own traffic out of the human input.\n\nBehaviour\n  A press opens a 30-minute window; the gate publishes nothing until it expires, so the\n  radar clearing or the sun coming out cannot undo it. The 30 s reconcile tick re-runs the\n  decision at expiry, which is how the light still goes off in an empty room.\n  Automatic control has a 25% dead band around the threshold to stop it chattering when\n  the outdoor reading sits near the setpoint.\n\nImport: needs the mqtt2 broker config node to exist (broker id is referenced, not included)."
+  },
+  {
+    "id": "3f8a0b86a9cc1aa0",
+    "type": "mqtt in",
+    "z": "a7c8f0c5c0a2b3d1",
+    "name": "office2 radar",
+    "topic": "tele/office2/radar",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "5c3ad4f0.783f04",
+    "nl": false,
+    "rap": false,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 140,
+    "wires": [
+      [
+        "6f3d1e6b8df46f7e"
+      ]
+    ]
+  },
+  {
+    "id": "lux_in_outdoor",
+    "type": "mqtt in",
+    "z": "a7c8f0c5c0a2b3d1",
+    "name": "outdoor lux",
+    "topic": "tele/ldr/lux",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "5c3ad4f0.783f04",
+    "nl": false,
+    "rap": false,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 220,
+    "wires": [
+      [
+        "6f3d1e6b8df46f7e",
+        "lux_to_chart"
+      ]
+    ]
+  },
+  {
+    "id": "6f3d1e6b8df46f7e",
+    "type": "function",
+    "z": "a7c8f0c5c0a2b3d1",
+    "name": "presence+lux control",
+    "func": "// Presence + outdoor lux -> office light. A person pressing the panel owns the\n// light for OPEN_MS; the gate stays quiet for the rest of the window.\nconst CMD = \"cmnd/officelight/Power\";  // lowercase P: cmnd/officelight/POWER is the human topic\n\nvar DARK_LUX = flow.get(\"dark_lux\");\nif (typeof DARK_LUX !== \"number\") { DARK_LUX = 50; flow.set(\"dark_lux\", DARK_LUX); }\n\nvar p = msg.payload;\nif (typeof p === \"string\") { try { p = JSON.parse(p); } catch (e) { p = null; } }\nif (!p || typeof p !== \"object\") return null;\n\nif (p.tick !== true) {\n    var topic = String(msg.topic || \"\");\n    if (topic.indexOf(\"/lux\") >= 0) {\n        if (typeof p.lux === \"number\") flow.set(\"lux\", p.lux);\n    } else {\n        var ev = String(p.event || \"\");\n        if (ev === \"cleared\") flow.set(\"present\", false);\n        else if (ev === \"presence\" || ev === \"tracking\" || ev === \"detected\") flow.set(\"present\", true);\n        else return null;\n    }\n}\n\nvar now = Date.now();\nvar hold = flow.get(\"hold_until\") || 0;\nif (now < hold) {\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"manual hold \" + Math.ceil((hold - now) / 60000) + \" min\" });\n    return null;\n}\n\nvar present = flow.get(\"present\") === true;\nvar lux = flow.get(\"lux\");\nif (typeof lux !== \"number\") lux = NaN;\nvar state = flow.get(\"power\");\nvar luxTxt = Number.isNaN(lux) ? \"?\" : lux.toFixed(0);\n\nvar want;\nif (!present) want = \"OFF\";\nelse if (Number.isNaN(lux)) want = state || \"ON\";\nelse if (lux < DARK_LUX) want = \"ON\";\nelse if (lux > DARK_LUX * 1.25) want = \"OFF\";\nelse want = state || \"OFF\";            // inside the dead band hold what we have\n\nif (want === state) {\n    node.status({ fill: state === \"ON\" ? \"green\" : \"grey\", shape: \"ring\",\n                  text: state + \" present=\" + present + \" lux=\" + luxTxt });\n    return null;\n}\nflow.set(\"power\", want);\nnode.status({ fill: want === \"ON\" ? \"green\" : \"red\", shape: \"dot\", text: want + \" lux=\" + luxTxt });\nreturn { topic: CMD, payload: want, qos: 1, retain: false };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 410,
+    "y": 180,
+    "wires": [
+      [
+        "3c3f4eaa1df1f0a7"
+      ]
+    ]
+  },
+  {
+    "id": "3c3f4eaa1df1f0a7",
+    "type": "mqtt out",
+    "z": "a7c8f0c5c0a2b3d1",
+    "name": "officelight",
+    "topic": "",
+    "qos": "1",
+    "retain": "",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "5c3ad4f0.783f04",
+    "x": 660,
+    "y": 180,
+    "wires": []
+  },
+  {
+    "id": "lux_to_chart",
+    "type": "function",
+    "z": "a7c8f0c5c0a2b3d1",
+    "name": "lux->chart",
+    "func": "var p = msg.payload;\nif (typeof p === \"string\") { try { p = JSON.parse(p); } catch (e) { return null; } }\nif (!p || typeof p.lux !== \"number\") return null;\n\n// Output 1: raw lux for the text readout.\n// Output 2: point for the log-scale template chart.\n// 24h history kept in flow.luxHist so the chart can replay on page load.\nvar now = Date.now();\nvar hist = flow.get(\"luxHist\") || [];\nhist.push({ t: now, lux: p.lux });\nvar cutoff = now - 24 * 3600 * 1000;\nwhile (hist.length && hist[0].t < cutoff) hist.shift();\nflow.set(\"luxHist\", hist);\nvar th = flow.get(\"dark_lux\");\nreturn [\n    { topic: \"lux\", payload: p.lux },\n    { topic: \"point\", payload: { t: now, lux: p.lux, th: (typeof th === \"number\") ? th : null } }\n];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 410,
+    "y": 300,
+    "wires": [
+      [
+        "lux_text"
+      ],
+      [
+        "lux_chart_tpl"
+      ]
+    ]
+  },
+  {
+    "id": "lux_text",
+    "type": "ui_text",
+    "z": "a7c8f0c5c0a2b3d1",
+    "group": "g_office_radar",
+    "order": 3,
+    "width": "6",
+    "height": 1,
+    "name": "lux value",
+    "label": "Outdoor lux now",
+    "format": "{{msg.payload | number:1}} lx",
+    "layout": "row-spread",
+    "className": "",
+    "x": 650,
+    "y": 340,
+    "wires": []
+  },
+  {
+    "id": "lux_th_num",
+    "type": "ui_numeric",
+    "z": "a7c8f0c5c0a2b3d1",
+    "name": "dark lux input",
+    "label": "Light on below (lux)",
+    "tooltip": "Office light turns on when present and outdoor lux is below this",
+    "group": "g_office_radar",
+    "order": 4,
+    "width": "6",
+    "height": "1",
+    "wrap": false,
+    "passthru": false,
+    "topic": "",
+    "topicType": "str",
+    "format": "{{value}}",
+    "min": 0,
+    "max": "500",
+    "step": 5,
+    "x": 650,
+    "y": 400,
+    "wires": [
+      [
+        "lux_th_store"
+      ]
+    ]
+  },
+  {
+    "id": "lux_th_store",
+    "type": "function",
+    "z": "a7c8f0c5c0a2b3d1",
+    "name": "dark lux -> retained mqtt",
+    "func": "var v = Number(msg.payload);\nif (!Number.isFinite(v)) return null;\nv = Math.max(0, Math.min(500, Math.round(v)));\nflow.set(\"dark_lux\", v);\nnode.status({ text: \"dark_lux=\" + v });\nreturn { topic: \"home/officelight/dark_lux\", payload: String(v), qos: 1, retain: true };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 880,
+    "y": 400,
+    "wires": [
+      [
+        "lux_th_mqtt_out"
+      ]
+    ]
+  },
+  {
+    "id": "lux_th_mqtt_out",
+    "type": "mqtt out",
+    "z": "a7c8f0c5c0a2b3d1",
+    "name": "dark lux retained",
+    "topic": "",
+    "qos": "",
+    "retain": "",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "5c3ad4f0.783f04",
+    "x": 1100,
+    "y": 400,
+    "wires": []
+  },
+  {
+    "id": "lux_th_in",
+    "type": "mqtt in",
+    "z": "a7c8f0c5c0a2b3d1",
+    "name": "dark lux (retained)",
+    "topic": "home/officelight/dark_lux",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "5c3ad4f0.783f04",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 160,
+    "y": 400,
+    "wires": [
+      [
+        "lux_th_load"
+      ]
+    ]
+  },
+  {
+    "id": "lux_th_load",
+    "type": "function",
+    "z": "a7c8f0c5c0a2b3d1",
+    "name": "seed dark lux",
+    "func": "var v = Number(msg.payload);\nif (!Number.isFinite(v)) return null;\nflow.set(\"dark_lux\", v);\n// Refresh the dashboard input display (its passthru is off, so no loop).\nreturn { payload: v };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 400,
+    "wires": [
+      [
+        "lux_th_num"
+      ]
+    ]
+  },
+  {
+    "id": "lux_chart_tpl",
+    "type": "ui_template",
+    "z": "a7c8f0c5c0a2b3d1",
+    "group": "g_office_radar",
+    "name": "Outdoor lux log chart",
+    "order": 2,
+    "width": "6",
+    "height": "4",
+    "format": "<div style=\"width:100%;\">\n  <div style=\"text-align:center; font-size:14px; font-weight:500; padding:2px 0;\">Outdoor lux (24h, log scale)</div>\n  <div style=\"width:100%; height:150px; position:relative;\">\n    <canvas id=\"luxLogChart\"></canvas>\n  </div>\n</div>\n<script>\n(function(scope) {\n    var chart = null;\n    var pending = [];\n    function fmt(t) {\n        var d = new Date(t);\n        return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);\n    }\n    function clamp(x) { return Math.max(x, 1); }  // 0 lx cannot sit on a log axis\n    function thLine(points, th) {\n        if (th === null || th === undefined || !points.length) return [];\n        return [{x: points[0].x, y: clamp(th)}, {x: points[points.length - 1].x, y: clamp(th)}];\n    }\n    function mk() {\n        var el = document.getElementById('luxLogChart');\n        if (!el || typeof Chart === 'undefined') return false;\n        chart = new Chart(el.getContext('2d'), {\n            type: 'line',\n            data: { datasets: [\n                { label: 'lux', data: [], borderColor: '#ffd166', pointRadius: 0,\n                  fill: false, lineTension: 0.2, borderWidth: 2 },\n                { label: 'lights on below', data: [], borderColor: '#ff6b6b', pointRadius: 0,\n                  fill: false, borderDash: [6, 4], lineTension: 0, borderWidth: 2 }\n            ]},\n            options: {\n                animation: false, responsive: true, maintainAspectRatio: false,\n                legend: { display: true, labels: { boxWidth: 12 } },\n                tooltips: { enabled: false },\n                scales: {\n                    xAxes: [{ type: 'linear', position: 'bottom',\n                        ticks: { maxTicksLimit: 7, autoSkip: true,\n                                 callback: function(v) { return fmt(v); } } }],\n                    yAxes: [{ type: 'logarithmic',\n                        ticks: { min: 1,\n                            callback: function(v) {\n                                var l = Math.log(v) / Math.LN10;\n                                if (Math.abs(l - Math.round(l)) > 1e-9) return '';\n                                return v >= 1000 ? (v / 1000) + 'k' : String(v);\n                            } } }]\n                }\n            }\n        });\n        return true;\n    }\n    function apply(msg) {\n        var lux = chart.data.datasets[0].data;\n        if (msg.topic === 'history') {\n            lux = (msg.payload.points || []).map(function(p) { return {x: p.t, y: clamp(p.lux)}; });\n            chart.data.datasets[0].data = lux;\n            chart.data.datasets[1].data = thLine(lux, msg.payload.th);\n        } else if (msg.topic === 'point') {\n            lux.push({x: msg.payload.t, y: clamp(msg.payload.lux)});\n            var cutoff = msg.payload.t - 24 * 3600 * 1000;\n            while (lux.length && lux[0].x < cutoff) lux.shift();\n            chart.data.datasets[1].data = thLine(lux, msg.payload.th);\n        } else { return; }\n        chart.update();\n    }\n    scope.$watch('msg', function(msg) {\n        if (!msg || !msg.topic) return;\n        if (!chart && !mk()) { pending.push(msg); return; }\n        while (pending.length) apply(pending.shift());\n        apply(msg);\n    });\n    setTimeout(function() { scope.send({topic: 'replay'}); }, 200);\n})(scope);\n</script>",
+    "storeOutMessages": false,
+    "fwdInMessages": false,
+    "resendOnRefresh": false,
+    "templateScope": "local",
+    "className": "",
+    "x": 650,
+    "y": 280,
+    "wires": [
+      [
+        "lux_hist_replay"
+      ]
+    ]
+  },
+  {
+    "id": "lux_hist_replay",
+    "type": "function",
+    "z": "a7c8f0c5c0a2b3d1",
+    "name": "chart history replay",
+    "func": "if (msg.topic !== \"replay\") return null;\nvar th = flow.get(\"dark_lux\");\nreturn { topic: \"history\",\n         payload: { points: flow.get(\"luxHist\") || [],\n                    th: (typeof th === \"number\") ? th : null } };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 660,
+    "y": 320,
+    "wires": [
+      [
+        "lux_chart_tpl"
+      ]
+    ]
+  },
+  {
+    "id": "office_hold_in",
+    "type": "mqtt in",
+    "z": "a7c8f0c5c0a2b3d1",
+    "name": "panel button",
+    "topic": "cmnd/officelight/POWER",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "5c3ad4f0.783f04",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 540,
+    "wires": [
+      [
+        "office_hold_fn"
+      ]
+    ]
+  },
+  {
+    "id": "office_hold_fn",
+    "type": "function",
+    "z": "a7c8f0c5c0a2b3d1",
+    "name": "manual 30 min",
+    "func": "// cmnd/officelight/POWER is what people press. The gate answers on .../Power,\n// so everything arriving here is a person and opens a fresh window.\nconst OPEN_MS = 30 * 60000;\nconst cmd = String(msg.payload === undefined || msg.payload === null ? \"\" : msg.payload)\n    .trim().toUpperCase();\nif (cmd !== \"ON\" && cmd !== \"OFF\") return null;\n\nvar until = Date.now() + OPEN_MS;\nflow.set(\"hold_until\", until);\nflow.set(\"power\", cmd);\nnode.status({ fill: cmd === \"ON\" ? \"green\" : \"grey\", shape: \"dot\",\n              text: \"manual \" + cmd + \" until \" + new Date(until).toTimeString().slice(0, 5) });\nreturn { payload: { tick: true } };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 390,
+    "y": 540,
+    "wires": [
+      [
+        "6f3d1e6b8df46f7e"
+      ]
+    ]
+  },
+  {
+    "id": "office_tick_in",
+    "type": "inject",
+    "z": "a7c8f0c5c0a2b3d1",
+    "name": "reconcile 30s",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "30",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "",
+    "topic": "",
+    "payload": "{\"tick\":true}",
+    "payloadType": "json",
+    "x": 160,
+    "y": 620,
+    "wires": [
+      [
+        "6f3d1e6b8df46f7e"
+      ]
+    ]
+  }
+]
