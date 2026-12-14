@@ -118,6 +118,8 @@ The broker, the port and the optional username come from `local_settings.h` (or
   toggle always sends the opposite of what the device is actually doing.
 - Optional `query`, re-sent on connect and every `poll_s`, so state missed while
   offline repairs itself.
+- Optional top-level `keep_bright` list of button labels; while any of those
+  switches is ON the panel is held at `bright_ceil`, even at night.
 - The light meter drives the backlight between `bright_floor` and `bright_ceil`,
   and the reading is published to `tele/<name>/light` for automation (`auto_dim:
   0` pins the glass).
@@ -150,6 +152,18 @@ mosquitto_pub -h <broker> -t cmnd/<name>/config -m '{"reset":true}'
 The panel answers on `stat/<name>/CONFIG`, restarts into the new config, and
 rejects (keeping the old one) anything invalid. Full schema in `main/Config.h`.
 
+A switch can also keep the glass bright. `keep_bright` names buttons by their
+`label`; while any of them is ON the backlight is held at `bright_ceil` instead
+of dimming at night or following the light meter:
+
+```json
+{"title": "bedroom", "keep_bright": ["Rob Lamp", "TJ LAMP", "LIGHT"], "rows": [...]}
+```
+
+The state comes from each button's `state` block, so give a switch a `query` if
+it has to be known immediately after a boot. A forced level still wins; when the
+listed switches are all OFF the normal night/sensor rule resumes.
+
 ## Settings
 
 NVS, via `cmnd/<name>/settings`:
@@ -165,9 +179,10 @@ topic base and is capped at 32 characters.
 
 ## Night dimming
 
-Three things decide the backlight, in this order: a forced level, the night
-window, a pinned ceiling (`auto_dim: 0`), and otherwise the light meter between
-`bright_floor` and `bright_ceil`.
+Four things decide the backlight, in this order: a forced level, a switch in
+the config's `keep_bright` list being ON, the night window, a pinned ceiling
+(`auto_dim: 0`), and otherwise the light meter between `bright_floor` and
+`bright_ceil`.
 
 The night window is in minutes after midnight, so all three panels dim together
 at 21:30 and come back at 07:00 with no broker and no schedules in the way:
@@ -184,9 +199,9 @@ mosquitto_pub -t cmnd/bedroom/brightness -m '{"level": 4}'
 mosquitto_pub -t cmnd/bedroom/brightness -m '{"level": -1}'
 ```
 
-The level applied and which rule chose it (`auto`, `night`, `ceil`, `forced`) go
-to `stat/<name>/bright` on every change, so automation can watch instead of
-guess.
+The level applied and which rule chose it (`auto`, `night`, `ceil`, `forced`,
+`keep_bright`) go to `stat/<name>/bright` on every change, so automation can
+watch instead of guess.
 
 When it is night *now* and you want it to stay that way, ask for the night level
 until the window would next have ended — no schedule edit, and it expires by

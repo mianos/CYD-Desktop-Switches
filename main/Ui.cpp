@@ -137,6 +137,7 @@ std::string s_tapTopic;
 std::string s_baseTopic;  // latency instrumentation, see handleTap()
 std::atomic<bool>* s_wifiUp = nullptr;
 std::atomic<bool>* s_mqttUp = nullptr;
+void (*s_stateChanged)() = nullptr;  // main's brightness re-evaluator
 
 // Layout + wiring, straight out of the JSON config.
 cfg::UiConfig s_cfg;
@@ -310,6 +311,7 @@ esp_err_t onState(MqttClient*, const std::string& topic, const JsonWrapper& doc,
   if (!root) return ESP_OK;
 
   bool changed = false;
+  bool onChanged = false;
   for (auto& b : s_cfg.buttons) {
     if (!b.hasState() || b.stateTopic != topic) continue;
     const std::string value = cfg::scalarText(walkPath(root, b.statePath));
@@ -321,6 +323,7 @@ esp_err_t onState(MqttClient*, const std::string& topic, const JsonWrapper& doc,
     if (on != b.isOn) {
       b.isOn = on;
       changed = true;
+      onChanged = true;
       ESP_LOGI(TAG, "%s -> %s (from %s)", b.label.c_str(), on ? "ON" : "OFF", topic.c_str());
     }
     if (b.showState && b.stateText != value) {
@@ -331,6 +334,7 @@ esp_err_t onState(MqttClient*, const std::string& topic, const JsonWrapper& doc,
 
   cJSON_Delete(root);
   if (changed) s_stateDirty = true;
+  if (onChanged && s_stateChanged) s_stateChanged();
   return ESP_OK;
 }
 
@@ -362,6 +366,7 @@ void handleTap(int x, int y) {
 
     if (toggle) {
       b.isOn = !b.isOn;
+      if (s_stateChanged) s_stateChanged();
     } else {
       s_flashIdx = static_cast<int>(i);
       s_flashUntil = xTaskGetTickCount() + kFlashMs;
@@ -895,6 +900,17 @@ void init(const cfg::UiConfig& config, MqttClient* mqtt,
     ESP_LOGI(TAG, "button '%s' %s at %d,%d %dx%d -> %s", b.label.c_str(),
              b.isToggle() ? "toggle" : "momentary", b.x, b.y, b.w, b.h, b.topic.c_str());
   registerStateHandlers();
+}
+
+void setStateChangedHandler(void (*handler)()) {
+  s_stateChanged = handler;
+}
+
+bool keepBright() {
+  for (const auto& label : s_cfg.keepBright)
+    for (const auto& b : s_cfg.buttons)
+      if (b.label == label && b.isOn) return true;
+  return false;
 }
 
 void run() {

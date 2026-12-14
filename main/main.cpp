@@ -184,8 +184,9 @@ bool inNightWindow(const Settings& s) {
                                    : (m >= s.nightFrom || m < s.nightTo);
 }
 
-// One place that decides the backlight: a forced level, the night window, a
-// pinned ceiling, or the light sensor, in that order.
+// One place that decides the backlight: a forced level, a switch from the
+// config's keep_bright list, the night window, a pinned ceiling, or the light
+// sensor, in that order.
 void applyAutoBrightness() {
     if (!g_settings) return;
     const Settings& s = *g_settings;
@@ -194,6 +195,9 @@ void applyAutoBrightness() {
     if (s_forcedLevel >= 0) {
         want = s_forcedLevel;
         source = "forced";
+    } else if (ui::keepBright()) {
+        want = s.brightCeil;
+        source = "keep_bright";
     } else if (s_nightUntil > time(nullptr) || inNightWindow(s)) {
         want = std::clamp(s.nightLevel, 1, 100);
         source = "night";
@@ -602,6 +606,7 @@ extern "C" void app_main(void) {
            static_cast<unsigned>(esp_get_free_heap_size()));
   xTaskCreate(otaVerifyTask, "ota_verify", 4096, nullptr, 4, nullptr);
 
+  ui::setStateChangedHandler(applyAutoBrightness);
   ui::init(uiCfg, &mqtt, &s_wifiUp, &s_mqttUp, "stat/" + settings.sensorName + "/TAP",
            "cmnd/" + settings.sensorName + "/");
 
