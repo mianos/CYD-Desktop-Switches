@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 #include <ctime>
 #include <regex>
@@ -13,7 +14,6 @@
 #include "Config.h"
 #include "Display.h"
 #include "JsonWrapper.h"
-#include "LightSensor.h"
 #include "MqttClient.h"
 #include "NvsStorageManager.h"
 #include "Ota.h"
@@ -136,7 +136,7 @@ Settings* g_settings = nullptr;
 NvsStorageManager* g_nvs = nullptr;
 MqttClient* g_mqtt = nullptr;
 
-void applyAutoBrightness();
+void applyBrightness();
 
 // cmnd/<name>/settings — apply + persist a partial settings JSON blob.
 esp_err_t handleSettings(MqttClient*, const std::string&, const JsonWrapper& doc, void* ctx) {
@@ -147,68 +147,42 @@ esp_err_t handleSettings(MqttClient*, const std::string&, const JsonWrapper& doc
   settings->save();
   settings->log();
   // Applied now, so the change is visible while the sender is still looking.
-  applyAutoBrightness();
+  applyBrightness();
   return ESP_OK;
 }
 
 int s_appliedBrightness = -1;
-int s_forcedLevel = -1;  // cmnd/<name>/brightness, -1 = follow the night window
+int s_forcedLevel = -1;  // cmnd/<name>/brightness, -1 = follow tele/ldr/lux
+int s_ldrLevel = -1;     // last level mapped from tele/ldr/lux
 std::string s_lastSource;
-time_t s_nightUntil = 0;  // cmnd/<name>/night: night until this instant
 
-// The next time night_to comes round, so "night for the rest of the day" ends
-// when the window would have ended anyway.
-time_t nextNightEnd() {
-    const time_t now = time(nullptr);
-    if (now < 1600000000 || !g_settings) return now + 12 * 3600;
-    struct tm t {};
-    localtime_r(&now, &t);
-    int delta = g_settings->nightTo - (t.tm_hour * 60 + t.tm_min);
-    if (delta <= 0) delta += 24 * 60;
-    return now + delta * 60;
+// Fixed night/day mapping for the shared APDS9960 on MQTT: 0 lux is the old
+// floor, 100,000 lux the old ceiling, with equal steps per decade of light.
+int levelForLux(float lux) {
+    if (!std::isfinite(lux) || lux < 0) lux = 0;
+    const float t = std::clamp(log10f(lux + 1.0f) / 5.0f, 0.0f, 1.0f);
+    constexpr int kMinBrightness = 6;
+    constexpr int kMaxBrightness = 80;
+    return static_cast<int>(lroundf(kMinBrightness + (kMaxBrightness - kMinBrightness) * t));
 }
 
-// Minutes after midnight, or -1 until SNTP has set the clock.
-int minuteOfDay() {
-    const time_t now = time(nullptr);
-    if (now < 1600000000) return -1;
-    struct tm t {};
-    localtime_r(&now, &t);
-    return t.tm_hour * 60 + t.tm_min;
-}
-
-bool inNightWindow(const Settings& s) {
-    const int m = minuteOfDay();
-    if (m < 0 || s.nightFrom == s.nightTo) return false;
-    return s.nightFrom < s.nightTo ? (m >= s.nightFrom && m < s.nightTo)
-                                   : (m >= s.nightFrom || m < s.nightTo);
-}
-
-// One place that decides the backlight: a forced level, a switch from the
-// config's keep_bright list, the night window, a pinned ceiling, or the light
-// sensor, in that order.
-void applyAutoBrightness() {
+// One place that applies the backlight: a forced MQTT level, else the last
+// tele/ldr/lux reading, else the compile-time boot level.
+void applyBrightness() {
     if (!g_settings) return;
-    const Settings& s = *g_settings;
-    int want = 0;
+    int want;
     std::string source;
     if (s_forcedLevel >= 0) {
         want = s_forcedLevel;
         source = "forced";
-    } else if (ui::keepBright()) {
-        want = s.brightCeil;
-        source = "keep_bright";
-    } else if (s_nightUntil > time(nullptr) || inNightWindow(s)) {
-        want = std::clamp(s.nightLevel, 1, 100);
-        source = "night";
-    } else if (!s.autoDim) {
-        want = s.brightCeil;
-        source = "ceil";
+    } else if (s_ldrLevel >= 0) {
+        want = s_ldrLevel;
+        source = "ldr";
+        // The bus sensor jitters a little between reports.
+        if (s_lastSource == "ldr" && std::abs(want - s_appliedBrightness) < 2) return;
     } else {
-        want = lightsensor::brightnessFor(s.brightFloor, s.brightCeil);
-        source = "auto";
-        // The sensor wanders a percent or two even with the room unchanged.
-        if (s_lastSource == "auto" && abs(want - s_appliedBrightness) < 3) return;
+        want = CONFIG_PANEL_BRIGHTNESS;
+        source = "boot";
     }
     if (want == s_appliedBrightness && source == s_lastSource) return;
     s_appliedBrightness = want;
@@ -222,30 +196,23 @@ void applyAutoBrightness() {
     }
 }
 
-void brightnessTask(void*) {
-    while (true) {
-        vTaskDelay(pdMS_TO_TICKS(30000));
-        applyAutoBrightness();
-    }
-}
-
-// cmnd/<name>/night {"on": true} holds the night level until the window would
-// next have ended; {"on": false} drops it early.
-esp_err_t handleNight(MqttClient*, const std::string&, const JsonWrapper& doc, void*) {
-    bool on = false;
-    doc.GetField("on", on);
-    s_nightUntil = on ? nextNightEnd() : 0;
-    applyAutoBrightness();
+// tele/ldr/lux: the shared APDS9960's lux is the only ambient input.
+esp_err_t handleLdr(MqttClient*, const std::string&, const JsonWrapper& doc, void*) {
+    double lux = 0;
+    if (!doc.GetField("lux", lux) || !std::isfinite(lux)) return ESP_OK;
+    s_ldrLevel = levelForLux(static_cast<float>(lux));
+    ESP_LOGI(TAG, "bus lux %.1f -> %d%%", lux, s_ldrLevel);
+    applyBrightness();
     return ESP_OK;
 }
 
-// cmnd/<name>/brightness {"level": 0-100} forces a level until {"level": -1},
-// which hands the glass back to the night window and the light sensor.
+// cmnd/<name>/brightness {"level": 0-100} overrides the LDR until
+// {"level": -1}, which hands the glass back to tele/ldr/lux.
 esp_err_t handleBrightness(MqttClient*, const std::string&, const JsonWrapper& doc, void*) {
     int level = -1;
     doc.GetField("level", level);
     s_forcedLevel = std::clamp(level, -1, 100);
-    applyAutoBrightness();
+    applyBrightness();
     return ESP_OK;
 }
 
@@ -255,17 +222,6 @@ esp_err_t publishOtaProgress(MqttClient* mqtt, Settings* settings, int percent) 
   JsonWrapper doc;
   doc.AddItem("progress", percent);
   mqtt->publish("stat/" + settings->sensorName + "/OTA", doc.ToString());
-  return ESP_OK;
-}
-
-// cmnd/<name>/cam {"on":1,"seconds":30}: aim the camera. Diagnostic only.
-esp_err_t handleCam(MqttClient*, const std::string&, const JsonWrapper& doc, void*) {
-  bool on = true;
-  int seconds = 30;
-  doc.GetField("on", on);
-  doc.GetField("seconds", seconds);
-  lightsensor::setPreview(on, seconds > 0 ? static_cast<uint32_t>(seconds) : 30);
-  ESP_LOGI(TAG, "camera preview %s for %ds", on ? "on" : "off", seconds);
   return ESP_OK;
 }
 
@@ -526,9 +482,8 @@ extern "C" void app_main(void) {
 
   static NvsStorageManager nvs;  // constructing this initialises NVS flash
   static Settings settings(nvs);
-  // Until the first sample lands (or forever with auto_dim off) this is it.
-  if (settings.brightCeil < 1) settings.brightCeil = CONFIG_PANEL_BRIGHTNESS;
-  display::setBrightness(settings.brightCeil);
+  // Until the first tele/ldr/lux reading lands, this is it.
+  display::setBrightness(CONFIG_PANEL_BRIGHTNESS);
   // Clamp: the name is also the hostname and the MQTT client id.
   settings.sensorName = clampedHostname(settings.sensorName);
   settings.log();
@@ -582,14 +537,10 @@ extern "C" void app_main(void) {
   mqtt.registerHandler(base + "settings", std::regex(base + "settings"), handleSettings, &settings);
   mqtt.registerHandler(base + "config", std::regex(base + "config"), handleUiConfig, nullptr);
   mqtt.registerHandler(base + "ota", std::regex(base + "ota"), handleOta, nullptr);
-  mqtt.registerHandler(base + "cam", std::regex(base + "cam"), handleCam, nullptr);
   mqtt.registerHandler(base + "brightness", std::regex(base + "brightness"),
                        handleBrightness, nullptr);
-  mqtt.registerHandler(base + "night", std::regex(base + "night"), handleNight, nullptr);
-  // One publish for the whole house: every panel listens here as well as on its
-  // own name.
-  mqtt.registerHandler("cmnd/panels/night", std::regex("cmnd/panels/night"),
-                       handleNight, nullptr);
+  // The shared APDS9960 (ldr3) publishes its lux here every 30 s.
+  mqtt.registerHandler("tele/ldr/lux", std::regex("tele/ldr/lux"), handleLdr, nullptr);
   mqtt.start();
 
   xTaskCreate(mqttMonitorTask, "mqtt_mon", 4096, &mqtt, 5, nullptr);
@@ -606,32 +557,7 @@ extern "C" void app_main(void) {
            static_cast<unsigned>(esp_get_free_heap_size()));
   xTaskCreate(otaVerifyTask, "ota_verify", 4096, nullptr, 4, nullptr);
 
-  ui::setStateChangedHandler(applyAutoBrightness);
-  ui::init(uiCfg, &mqtt, &s_wifiUp, &s_mqttUp, "stat/" + settings.sensorName + "/TAP",
-           "cmnd/" + settings.sensorName + "/");
-
-  // Publishes for automation and drives the backlight; a missing sensor is fine.
-  // Captures nothing: a capture of the statics trips -Werror.
-  lightsensor::setCallback([](const lightsensor::Reading& r) {
-    applyAutoBrightness();  // every sample, so the glass tracks
-    if (!g_mqtt || !g_settings) return;
-    // Publish at most every 5 s; sampling runs at 1 Hz for the preview.
-    static TickType_t lastPublish = 0;
-    const TickType_t nowTicks = xTaskGetTickCount();
-    if (lastPublish != 0 && nowTicks - lastPublish < pdMS_TO_TICKS(5000)) return;
-    lastPublish = nowTicks;
-    JsonWrapper doc;
-    doc.AddItem("mean", static_cast<int>(r.mean));
-    doc.AddItem("level", r.level);
-    doc.AddItem("lux", r.lux);
-    g_mqtt->publish("tele/" + g_settings->sensorName + "/light", doc.ToString());
-  });
-  if (lightsensor::init())
-    xTaskCreate([](void* arg) { lightsensor::run(static_cast<const int*>(arg)); }, "light",
-                4096, &settings.lightPollS, 2, nullptr);
-  // Without a sensor nothing else calls this, and the night window still has to
-  // open and close.
-  xTaskCreate(brightnessTask, "bright", 4096, nullptr, 2, nullptr);
+  ui::init(uiCfg, &mqtt, &s_wifiUp, &s_mqttUp, "stat/" + settings.sensorName + "/TAP");
 
   ESP_LOGI(TAG, "bedroom panel started");
 

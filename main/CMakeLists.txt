@@ -1,7 +1,7 @@
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-idf_component_register(SRCS "main.cpp" "Config.cpp" "Display.cpp" "LightSensor.cpp" "Ui.cpp" "PanelWebServer.cpp"
+idf_component_register(SRCS "main.cpp" "Config.cpp" "Display.cpp" "Ui.cpp" "PanelWebServer.cpp"
                        INCLUDE_DIRS "."
                        EMBED_TXTFILES "default_config.json"
                        REQUIRES
@@ -14,8 +14,6 @@ idf_component_register(SRCS "main.cpp" "Config.cpp" "Display.cpp" "LightSensor.c
                          esp_lcd_ili9341
                          esp_lcd_touch_gt911
                          esp_lcd_touch_cst816s
-                         esp32-camera
-                         esp_adc
                          esp_https_ota
                          esp_driver_i2c
                          esp_driver_spi

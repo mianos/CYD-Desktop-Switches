@@ -37,7 +37,7 @@ constexpr char TAG[] = "display";
 constexpr uint32_t kDutyMax = 4095;
 constexpr ledc_channel_t kBlChannel = LEDC_CHANNEL_0;
 
-// Own timer: the backlight owns timer 0 and the camera's XCLK timer 1.
+// Own timer: the backlight owns timer 0 and the RGB LED owns timer 2.
 constexpr ledc_channel_t kLedChannels[3] = {LEDC_CHANNEL_2, LEDC_CHANNEL_3, LEDC_CHANNEL_4};
 constexpr gpio_num_t kLedPins[3] = {static_cast<gpio_num_t>(board::kLedR),
                                     static_cast<gpio_num_t>(board::kLedG),

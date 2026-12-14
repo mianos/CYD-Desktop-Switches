@@ -32,6 +32,6 @@ menu "Bedroom panel"
         range 1 100
         default 80
         help
-            Level until the light sensor has a reading, and the level a panel
-            with auto_dim off stays at.
+            Backlight level at boot, until the first tele/ldr/lux reading
+            arrives from the shared LDR device on MQTT.
 endmenu

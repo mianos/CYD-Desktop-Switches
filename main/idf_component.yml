@@ -7,9 +7,6 @@ dependencies:
   # Panels: ST7789 (Waveshare), ST7796 (CYD 3.5) or ILI9341 (CYD 2.8).
   espressif/esp_lcd_st7796: "^1.5.0"
   espressif/esp_lcd_ili9341: "^2.1.0"
-  # Camera used as an ambient-light meter (see main/LightSensor.cpp). Only the
-  # office board has one; the bedroom board reads its on-board LDR over ADC.
-  espressif/esp32-camera: "^2.0.15"
   # MQTT and cJSON are now managed components in IDF v6.
   espressif/mqtt: "*"
   espressif/cjson: "*"

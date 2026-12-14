@@ -19,7 +19,6 @@
 #include "Config.h"
 #include "Display.h"
 #include "JsonWrapper.h"
-#include "LightSensor.h"
 #include "MqttClient.h"
 #include "driver/gpio.h"
 #include "esp_heap_caps.h"
@@ -134,10 +133,8 @@ int s_bandY0 = 0, s_bandY1 = 0;
 
 MqttClient* s_mqtt = nullptr;
 std::string s_tapTopic;
-std::string s_baseTopic;  // latency instrumentation, see handleTap()
 std::atomic<bool>* s_wifiUp = nullptr;
 std::atomic<bool>* s_mqttUp = nullptr;
-void (*s_stateChanged)() = nullptr;  // main's brightness re-evaluator
 
 // Layout + wiring, straight out of the JSON config.
 cfg::UiConfig s_cfg;
@@ -311,7 +308,6 @@ esp_err_t onState(MqttClient*, const std::string& topic, const JsonWrapper& doc,
   if (!root) return ESP_OK;
 
   bool changed = false;
-  bool onChanged = false;
   for (auto& b : s_cfg.buttons) {
     if (!b.hasState() || b.stateTopic != topic) continue;
     const std::string value = cfg::scalarText(walkPath(root, b.statePath));
@@ -323,7 +319,6 @@ esp_err_t onState(MqttClient*, const std::string& topic, const JsonWrapper& doc,
     if (on != b.isOn) {
       b.isOn = on;
       changed = true;
-      onChanged = true;
       ESP_LOGI(TAG, "%s -> %s (from %s)", b.label.c_str(), on ? "ON" : "OFF", topic.c_str());
     }
     if (b.showState && b.stateText != value) {
@@ -334,7 +329,6 @@ esp_err_t onState(MqttClient*, const std::string& topic, const JsonWrapper& doc,
 
   cJSON_Delete(root);
   if (changed) s_stateDirty = true;
-  if (onChanged && s_stateChanged) s_stateChanged();
   return ESP_OK;
 }
 
@@ -366,7 +360,6 @@ void handleTap(int x, int y) {
 
     if (toggle) {
       b.isOn = !b.isOn;
-      if (s_stateChanged) s_stateChanged();
     } else {
       s_flashIdx = static_cast<int>(i);
       s_flashUntil = xTaskGetTickCount() + kFlashMs;
@@ -401,18 +394,6 @@ void drawScene() {
   drawTextAt(font::small, x, statusBase, "WIFI", labelCol);
   disc(x - 7, statusBase - 4, 2, wUp ? ledOk : ledBad);
   statusLeft = x - 9;
-
-  // Ambient level left of the dots; a percentage, since lux reads as noise.
-  const lightsensor::Reading ambient = lightsensor::last();
-  if (ambient.valid) {
-    char pct[8];
-    snprintf(pct, sizeof pct, "%d%%", ambient.level);
-    const int pctW = textW(font::small, pct);
-    const int sunX = statusLeft - 8 - pctW - 9;
-    disc(sunX, statusBase - 4, 3, rgb565(210, 180, 80));
-    drawTextAt(font::small, sunX + 8, statusBase, pct, labelCol);
-    statusLeft = sunX - 8;
-  }
 
   // Tracked and muted, truncated so it never reaches the gear or the dots.
   const int accentX = kGap + 4;
@@ -469,33 +450,6 @@ void drawScene() {
       // Includes compact toggles, which have no room for a badge.
       drawTextAt(face, b.x + (b.w - textW(face, b.label.c_str())) / 2, baseline,
                  b.label.c_str(), white);
-    }
-  }
-
-  // Aiming preview: the camera's view as a grey mosaic over the controls.
-  if (lightsensor::previewActive()) {
-    constexpr int kCell = 3;
-    constexpr int kPad = 6;
-    const int pw = lightsensor::kPreviewW * kCell;
-    const int ph = lightsensor::kPreviewH * kCell;
-    const int px = (board::kWidth - pw) / 2;
-    const int py = kStatusH + kPad;
-    if (px > 0 && py + ph + kPad < board::kHeight) {
-      static uint8_t grid[lightsensor::kPreviewW * lightsensor::kPreviewH];
-      static uint32_t seq = 0;
-      if (lightsensor::previewFrame(grid, &seq)) {
-        rect(px - 2, py - 2, pw + 4, ph + 4, rgb565(0, 150, 255));
-        rect(px, py, pw, ph, rgb565(0, 0, 0));
-        for (int gy = 0; gy < lightsensor::kPreviewH; gy++) {
-          for (int gx = 0; gx < lightsensor::kPreviewW; gx++) {
-            const uint8_t v = grid[gy * lightsensor::kPreviewW + gx];
-            // Gamma-lifted so a dim room still shows structure rather than black.
-            const uint8_t lifted = static_cast<uint8_t>(std::sqrt(v / 255.0f) * 255.0f);
-            rect(px + gx * kCell, py + gy * kCell, kCell, kCell,
-                 rgb565(lifted, lifted, lifted));
-          }
-        }
-      }
     }
   }
 
@@ -569,9 +523,6 @@ enum class CalState { off, active, done, failed };
 CalState s_calState = CalState::off;
 Page s_page = Page::panel;
 TickType_t s_calReturnAt = 0;
-int s_setLevel = 50;
-bool s_nightOn = false;
-bool s_dragging = false;
 int s_calPoint = 0;
 Corners s_calRaw{};
 
@@ -631,17 +582,8 @@ struct Rect {
 };
 
 Rect backRect() { return {board::kWidth - 96, 6, 84, 30}; }
-Rect trackRect() { return {24, board::kHeight * 2 / 5, board::kWidth - 48, 12}; }
-Rect nightRect() {
-  return {24, board::kHeight * 5 / 8, board::kWidth / 2 - 32, board::kHeight / 7};
-}
-Rect autoRect() {
-  return {board::kWidth / 2 + 8, board::kHeight * 5 / 8, board::kWidth / 2 - 32,
-          board::kHeight / 7};
-}
 Rect calRect() {
-  return {24, board::kHeight * 5 / 8 + board::kHeight / 7 + 10, board::kWidth - 48,
-          board::kHeight / 7};
+  return {24, board::kHeight / 2 - 10, board::kWidth - 48, board::kHeight / 7};
 }
 
 bool hit(int x, int y, const Rect& r) { return inBox(x, y, r.x, r.y, r.w, r.h); }
@@ -654,75 +596,16 @@ void drawButton(const Rect& r, const char* label, bool lit) {
              lit ? rgb565(0, 255, 0) : rgb565(198, 205, 228));
 }
 
-// The page drives the panel through its own command topics, the same ones a
-// remote uses, so there is one implementation of each rule.
-void sendSelf(const char* topic, const std::string& payload) {
-  if (s_mqtt && !s_baseTopic.empty()) s_mqtt->publish(s_baseTopic + topic, payload);
-}
-
-void setLevelFromX(int x) {
-  const Rect t = trackRect();
-  int level = static_cast<int>(lroundf((x - t.x) * 100.0f / static_cast<float>(t.w)));
-  level = std::clamp(level, 1, 100);
-  if (std::abs(level - s_setLevel) < 2) return;
-  s_setLevel = level;
-  char buf[24];
-  snprintf(buf, sizeof buf, "{\"level\":%d}", level);
-  sendSelf("brightness", buf);
-}
-
 void drawSettingsPage() {
   fill(rgb565(10, 11, 24));
-  const int w = board::kWidth;
   drawTextAt(font::mid, 24, 18, "Settings", rgb565(198, 205, 228));
   drawButton(backRect(), "BACK", false);
-
-  const Rect t = trackRect();
-  if (!s_dragging) s_setLevel = display::currentBrightness();
-
-  char value[8];
-  snprintf(value, sizeof value, "%d%%", s_setLevel);
-  drawTextAt(font::small, 24, t.y - 24, "Brightness", rgb565(150, 158, 186));
-  drawTextAt(font::small, w - 24 - textW(font::small, value), t.y - 24, value,
-             rgb565(198, 205, 228));
-
-  rect(t.x, t.y, t.w, t.h, rgb565(28, 30, 50));
-  const int knob = t.x + t.w * s_setLevel / 100;
-  rect(t.x, t.y, knob - t.x, t.h, rgb565(0, 150, 255));
-  disc(knob, t.y + t.h / 2, 9, rgb565(198, 205, 228));
-
-  drawButton(nightRect(), s_nightOn ? "NIGHT ON" : "NIGHT", s_nightOn);
-  drawButton(autoRect(), "AUTO", false);
   drawButton(calRect(), "CALIBRATE TOUCH", false);
 }
 
 void settingsTap(int x, int y) {
   if (hit(x, y, backRect())) {
     s_page = Page::panel;
-    return;
-  }
-  const Rect t = trackRect();
-  if (y >= t.y - 18 && y <= t.y + t.h + 18 && x >= t.x - 10 && x <= t.x + t.w + 10) {
-    s_dragging = true;
-    setLevelFromX(x);
-    return;
-  }
-  if (hit(x, y, nightRect())) {
-    if (s_nightOn) {
-      s_nightOn = false;
-      sendSelf("night", "{\"on\":false}");
-    } else {
-      // Night outranks the slider, so drop the forced level first.
-      sendSelf("brightness", "{\"level\":-1}");
-      sendSelf("night", "{\"on\":true}");
-      s_nightOn = true;
-    }
-    return;
-  }
-  if (hit(x, y, autoRect())) {
-    s_nightOn = false;
-    sendSelf("night", "{\"on\":false}");
-    sendSelf("brightness", "{\"level\":-1}");
     return;
   }
   if (hit(x, y, calRect())) {
@@ -875,10 +758,8 @@ void registerStateHandlers() {
 }  // namespace
 
 void init(const cfg::UiConfig& config, MqttClient* mqtt,
-          std::atomic<bool>* wifiUp, std::atomic<bool>* mqttUp, std::string tapTopic,
-          std::string baseTopic) {
+          std::atomic<bool>* wifiUp, std::atomic<bool>* mqttUp, std::string tapTopic) {
   s_tapTopic = std::move(tapTopic);
-  s_baseTopic = std::move(baseTopic);
   s_cfg = config;
   s_mqtt = mqtt;
   s_wifiUp = wifiUp;
@@ -902,17 +783,6 @@ void init(const cfg::UiConfig& config, MqttClient* mqtt,
   registerStateHandlers();
 }
 
-void setStateChangedHandler(void (*handler)()) {
-  s_stateChanged = handler;
-}
-
-bool keepBright() {
-  for (const auto& label : s_cfg.keepBright)
-    for (const auto& b : s_cfg.buttons)
-      if (b.label == label && b.isOn) return true;
-  return false;
-}
-
 void run() {
   s_fb = static_cast<uint16_t*>(heap_caps_malloc(kBandPixels * sizeof(uint16_t), MALLOC_CAP_DMA));
   if (!s_fb) {
@@ -923,7 +793,6 @@ void run() {
   bool dirty = true;  // render once at startup
   TickType_t pressStart = 0;
   bool longDone = true;
-  uint32_t previewSeq = 0;
   bool wasPressed = false;
   bool wasBoot = false;
   bool wasWifi = false, wasMqtt = false;
@@ -967,23 +836,15 @@ void run() {
           beginCalibration();
         }
       } else if (s_page == Page::settings) {
-        s_dragging = false;
         settingsTap(x, y);
       } else if (gearHit) {
         s_page = Page::settings;
-        s_setLevel = display::currentBrightness();
       } else {
         ESP_LOGI(TAG, "tap raw=(%u,%u) -> screen=(%d,%d) s=%u", rawX, rawY, x, y,
                  static_cast<unsigned>(strength));
         handleTap(x, y);
       }
     }
-    if (pressed && s_dragging && s_page == Page::settings) {
-      setLevelFromX(x);
-      dirty = true;
-    }
-    if (!pressed) s_dragging = false;
-
     // A finished calibration leaves by itself, so the page needs no exit.
     if (s_page == Page::calibration && s_calState != CalState::active &&
         s_calReturnAt != 0 &&
@@ -999,7 +860,6 @@ void run() {
       longDone = true;
       if (s_page == Page::panel && y < kStatusH) {
         s_page = Page::settings;
-        s_setLevel = display::currentBrightness();
       } else if (s_page != Page::panel) {
         s_page = Page::panel;
         s_calState = CalState::off;
@@ -1048,22 +908,6 @@ void run() {
     }
 
     if (s_stateDirty.exchange(false)) dirty = true;
-
-    // Repaint on a new preview frame, and when the preview expires.
-    static uint32_t seenSeq = 0;
-    uint8_t scratch[lightsensor::kPreviewW * lightsensor::kPreviewH];
-    if (lightsensor::previewFrame(scratch, &seenSeq) && seenSeq != previewSeq) {
-      previewSeq = seenSeq;
-      dirty = true;
-    }
-
-    // Repaint when the ambient reading changes.
-    static int lastAmbient = -1;
-    const int ambientNow = lightsensor::last().valid ? lightsensor::last().level : -1;
-    if (ambientNow != lastAmbient) {
-      lastAmbient = ambientNow;
-      dirty = true;
-    }
 
     // No periodic redraw: only when something changed.
     if (dirty) {

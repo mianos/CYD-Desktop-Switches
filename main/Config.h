@@ -59,9 +59,6 @@ struct UiConfig {
     int pollSeconds = 60;
     std::vector<int> rowHeights;  // px, 0 = auto
     std::vector<Button> buttons;
-    // Button labels whose ON state holds the backlight at bright_ceil, above
-    // the night window and the light meter (see applyAutoBrightness).
-    std::vector<std::string> keepBright;
 };
 
 // False on bad JSON or schema, with `err` set; `out` is then empty.
