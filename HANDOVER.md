@@ -33,13 +33,13 @@ from.
   6.0.3, but it does not know about `BOARD=`, so for this project build over ssh:
   `ssh esp-builder 'cd ~/walocal/bedroompanel && BOARD=cyd ./build.sh'`.
 
-## Devices (checked 2026-12-15 09:22)
+## Devices (checked 2026-12-15 09:50)
 
 | name | board | address | running | notes |
 |---|---|---|---|---|
 | `bedroom` | cyd | 131.84.1.81 | `dea9377`, `ota_0` | touch `fitted`, wifi+mqtt up |
 | `tjbed` | freenove | 131.84.1.13 | `dea9377`, `ota_0` | touch `fitted`, wifi+mqtt up |
-| `office` | office (S3) | office.mianos.com (131.84.1.63) | last known `02a3b35` | not answering — did not get `dea9377` |
+| `office` | office (S3) | office.mianos.com (131.84.1.63) | `dfc8dcf`, `ota_0` | touch `fitted`, wifi+mqtt up |
 
 `curl http://<host>/healthz` prints the identity that matters: `sensor` (the
 name in NVS), `config_topic`, the button list, and the touch calibration.
@@ -85,11 +85,13 @@ saying anything worked.
 
 ## Current state
 
-- All four boards build warning-free; `bedroom` and `tjbed` run `dea9377`.
+- All four boards build warning-free; all three panels are on the keep_bright
+  firmware (`bedroom`/`tjbed` `dea9377`, `office` `dfc8dcf`, docs-only difference).
 - `dea9377` adds the config-wide `keep_bright` list: while any named button
   switch is ON the backlight is held at `bright_ceil` (source `keep_bright`) above
   the night window and light meter; a forced level still wins. Both bedroom
-  configs list `Rob Lamp`, `TJ LAMP` and `LIGHT`, and LIGHT now has a query.
+  configs list `Rob Lamp`, `TJ LAMP` and `LIGHT`, and LIGHT now has a query;
+  `office-config.local.json` now exists and lists `DESK` and `LIGHT`.
 - The old "two commits past `02a3b35`" reading is gone; `dea9377` is firmware.
 - Touch is calibrated on every panel; the response is printed by `/healthz`.
   Re-run the BOOT calibration rather than typing those numbers back after a chip
@@ -147,7 +149,6 @@ saying anything worked.
 - `sunton` compiles and has never run; its touch ranges are placeholders.
 - `lux` is invented — `kLuxTable` per sensor, valid only at the exposure and frame
   size beside it. `level` (0-100 mean) is the trustworthy half.
-- The office panel is not answering today.
 - Ideas the user has raised: the light reading on screen, the QMI8658 IMU to wake
   on pick-up and sleep face-down, battery level from the ADC divider.
 
