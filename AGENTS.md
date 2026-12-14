@@ -46,40 +46,33 @@ no Mac checkout.
 freenove, office and sunton, each from its own generated sdkconfig. The sunton
 one compiled for the first time when the switch was added; it has still never run.
 
-**bedroom and tjbed run `dea9377`** and the office panel is back and runs
-`dfc8dcf` (the keep_bright firmware plus the docs/tooling fix); all three report
+**All three panels run `89b2e53`** (shared-LDR brightness, 2026-12-15) and report
 `touch_cal: "fitted"`, so every glass has a calibration in NVS and the gear path
 has been used on each. Flashing is per panel — `BOARD=` picks the image, the
 host picks the unit — so "did you flash them" has three answers and this is the
-record of all of them. Brightness overrides are RAM-only: every reflash returns
-the panels to the window and the light sensor, which is why the night stint has
-to be re-sent after a deploy.
+record of all of them. The forced brightness override is RAM-only: every reflash
+returns the panels to the shared LDR on MQTT.
 
-**Night dimming is panel-local, not in Node-RED.** `night_from` / `night_to`
-(minutes after midnight, defaults 21:30-07:00) and `night_level` (6 %) beat the
-light meter; `cmnd/<name>/brightness {"level": n}` forces a level and `-1` hands
-it back. Every change publishes to `stat/<name>/bright` with the rule that chose
-it. A 30-second task calls the decision function, because the Freenove has no
-light sensor and nothing else would fire there — do not remove it, or that panel
-stops dimming. A config-wide `keep_bright` list names button labels whose ON
-state holds the backlight at `bright_ceil`, above both the night window and the
-light meter (source `keep_bright`); a forced level still wins. Bedroom and tjbed
-list `Rob Lamp`, `TJ LAMP` and `LIGHT`, and LIGHT now has a query so its state
-is known after a restart; the office lists `DESK` and `LIGHT`. `cmnd/panels/night
-{"on":true}` holds the night level until
-`night_to` comes round, and every panel listens on that broadcast topic as well
-as on `cmnd/<name>/...`.
+**Brightness is driven by the shared APDS9960 (`ldr3`) on MQTT, not by anything
+panel-local.** All panels subscribe to `tele/ldr/lux`; `levelForLux()` in
+`main.cpp` maps its `lux` field logarithmically to 6-80% (0 lux -> 6%,
+100,000 lux -> 80%). `cmnd/<name>/brightness {"level": n}` still forces a level
+and `-1` returns to the LDR; every change publishes to `stat/<name>/bright` with
+source `ldr`, `forced` or `boot`. The onboard LDR and camera are no longer read,
+`LightSensor.cpp` is gone, and there is no night window, `auto_dim`,
+`bright_ceil`/`bright_floor`, `keep_bright`, `tele/<name>/light`, or
+`cmnd/panels/night`. The ldr3 publishes every 60 s by default, so a fresh boot
+sits at `CONFIG_PANEL_BRIGHTNESS` (80%) until the first message.
 
 **The second page is a settings page, reachable from the glass.** The gear just
-after the device name (or holding the status bar) opens it: brightness slider,
-NIGHT, AUTO, CALIBRATE TOUCH, BACK. It drives the panel by publishing to its own
-`cmnd/<name>/brightness` and `cmnd/<name>/night`, so the page and a remote go
-through one implementation. Calibration returns by itself after the fourth
-press; BOOT still starts it directly, which is the only way in on a panel whose
-touch is too far out to hit the gear.
+after the device name (or holding the status bar) opens it: CALIBRATE TOUCH and
+BACK only. The brightness slider, NIGHT and AUTO controls were removed with the
+local brightness logic. Calibration returns by itself after the fourth press;
+BOOT still starts it directly, which is the only way in on a panel whose touch
+is too far out to hit the gear.
 
-**The bedroom CYD is in service as `bedroom` on `131.84.1.105`:** display, touch
-(button hit testing), the LDR light meter and auto-dim, Wi-Fi provisioning, MQTT
+**The bedroom CYD is in service as `bedroom` on `131.84.1.81`:** display, touch
+(button hit testing), shared-LDR brightness, Wi-Fi provisioning, MQTT
 and both OTA directions are working, and it has been running the panel's normal
 UI for days. **Its touch was calibrated on the glass on 2026-12-01** and the
 response went from "a press lands roughly right" to reliable, so the fitted map,
@@ -116,10 +109,9 @@ its pins come from the Sunton BSP and its touch ranges are placeholders.
 
 Still guesses, on all boards:
 
-1. **The lux figure is invented.** `kLuxTable` exists twice, once per light
-   sensor, and each is valid only at the exposure and frame size beside it —
-   change either and it has to be refitted. `level` (0-100 mean) is the
-   trustworthy half; `lux` is decoration until it is compared against a meter.
+1. **The lux-to-brightness curve is a fixed guess.** `levelForLux()` maps 0 lux
+   to 6% and 100,000 lux to 80% on a log scale, chosen to preserve the old
+   floor/ceiling; nobody has judged it against the rooms yet.
 
 2. **The firmware server is slow.** ~25 KB/s, single-threaded, so a deploy takes
    a minute or two.
@@ -228,8 +220,7 @@ layout carried over untouched.
 
 Possible additions the user mentioned or would likely want, in rough order:
 
-- the ambient light reading on screen (`tele/<name>/light`, cheap: a payload-less
-  readout row), and/or a "night mode" that drops `bright_floor` on a schedule;
+- the shared LDR lux reading on screen (a payload-less readout row);
 - the IMU (QMI8658, already on I2C0) to wake the panel on pick-up and sleep it
   face-down — it is present and unused;
 - battery level (the board has a charge circuit and an ADC divider).
@@ -242,17 +233,17 @@ Sunton BSP respectively, not from guesswork. Specific traps:
 
 - **Boards differ in capability, not just pins.** `BOARD_HAS_CAMERA`,
   `BOARD_HAS_LDR`, `BOARD_HAS_RGB_LED` and `BOARD_PANEL_ST7796` are 0/1 macros
-  usable with `#if`. The S3 board has no RGB LED and the CYD has no camera; code
-  that assumes either must go through the macro.
+  usable with `#if`. The S3 board has no RGB LED and the CYD has no camera. The
+  board LDR/camera are not used for brightness any more (the shared MQTT LDR is).
 - **The CYD's "C" suffix is not trustworthy.** Boards sold as 3248S035C exist
   that are resistive (XPT2046) with an ILI9486, and the stock wiring puts
   XPT2046 on the LCD's SPI bus, capping it at 2.5 MHz — about a second per
   repaint. Check on arrival: a GT911 answers at I2C 0x5D and 0x14.
 - **Backlight is LEDC timer 0 / channel 0** (GPIO 1 on the S3 board, 21 on the
   CYD, 27 on the Freenove — the Freenove's 27 cost a dark screen once when the
-  CYD's 21 was assumed). The camera's XCLK must therefore use timer 1 / channel
-  1 (`LightSensor.cpp` does) and the status LED timer 2; the camera driver's
-  default is timer 0 / channel 0 and silently reprograms the backlight.
+  CYD's 21 was assumed). The status LED uses timer 2. If the camera is ever
+  re-enabled its XCLK must take timer 1 / channel 1; the camera driver's default
+  is timer 0 / channel 0 and silently reprograms the backlight.
 - **Camera SCCB is 21/16, touch I2C is 47/48.** Different buses; IDF v6 needs
   `i2c_master` (the legacy port API is gone) — see `initTouch()`.
 - **`invert_color(true)` belongs to the ST7789 only.** The Waveshare's IPS panel
@@ -308,7 +299,7 @@ Sunton BSP respectively, not from guesswork. Specific traps:
 - **Wi-Fi credentials get wiped after 30 minutes with no IP** (`wifiWatchdogTask`).
   Patient on purpose, but it makes a DHCP problem look like a router problem.
 - `settingsbase` has `field()` overloads for `std::string` and `int` only — a
-  `bool` member will not compile. `auto_dim` is an `int` for that reason.
+  `bool` member will not compile. Settings now hold only MQTT/name strings and ints.
 - **Every mianesp dependency tracks `version: main`**, so upstream moves under
   the build. It already did: `webserver` was split and WiFi routes moved to a
   new `wifiwebserver` component mid-session, which broke `PanelWebServer` until
@@ -384,11 +375,11 @@ grep -c 'warning:' /tmp/panel_build_cyd.log
 Then, on hardware: the boot log's controller line (`ILI9341 320x240 up, touch
 ok` on the CYD, `ST7796 480x320 up` on the Freenove, `ST7789 ...` on the S3), a
 tap that logs `tap '<label>'` for the button it visibly landed on, a
-`tele/<name>/light` reading that moves when a lamp does, and an OTA that rolls
-back when the image is deliberately broken.
+`stat/<name>/bright` source changing to `ldr` after a `tele/ldr/lux` message,
+and an OTA that rolls back when the image is deliberately broken.
 
-Verified on the CYD in service: display, button hit testing, the LDR light meter
-and auto-dim, serial and ESP-Touch provisioning, MQTT to `mqtt2.mianos.com`,
+Verified on the CYD in service: display, button hit testing, the shared-LDR
+brightness, serial and ESP-Touch provisioning, MQTT to `mqtt2.mianos.com`,
 both OTA directions including the rollback window, and `/healthz`. It is
 `bedroom` on `131.84.1.105`, and `/firmware` is the quickest way to see which
 image it is actually running.

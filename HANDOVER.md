@@ -85,24 +85,24 @@ saying anything worked.
 
 ## Current state
 
-- All four boards build warning-free; all three panels are on the keep_bright
-  firmware (`bedroom`/`tjbed` `dea9377`, `office` `dfc8dcf`, docs-only difference).
-- `dea9377` adds the config-wide `keep_bright` list: while any named button
-  switch is ON the backlight is held at `bright_ceil` (source `keep_bright`) above
-  the night window and light meter; a forced level still wins. Both bedroom
-  configs list `Rob Lamp`, `TJ LAMP` and `LIGHT`, and LIGHT now has a query;
-  `office-config.local.json` now exists and lists `DESK` and `LIGHT`.
-- The old "two commits past `02a3b35`" reading is gone; `dea9377` is firmware.
+- All four boards build warning-free; all three panels run `89b2e53` (shared-LDR
+  brightness, 2026-12-15).
+- Brightness follows the shared APDS9960 on MQTT (`tele/ldr/lux`): `levelForLux`
+  maps lux logarithmically to 6-80% (0 lux -> 6%, 100,000 lux -> 80%). The board
+  LDR/camera, night window, floor/ceil/auto_dim settings, `keep_bright`,
+  `tele/<name>/light`, `cmnd/<name>/night` and `cmnd/panels/night` are gone.
+  `cmnd/<name>/brightness {"level": n}` still forces a level; `-1` returns to the
+  LDR, and `stat/<name>/bright` reports source `ldr`, `forced` or `boot`.
+- The ldr3 publishes every 60 s by default, so a fresh boot sits at
+  `CONFIG_PANEL_BRIGHTNESS` (80%) until the first `tele/ldr/lux` message.
 - Touch is calibrated on every panel; the response is printed by `/healthz`.
   Re-run the BOOT calibration rather than typing those numbers back after a chip
   erase — they are the record, not a restore path.
-- Night dimming is panel-local (`night_from`/`night_to`/`night_level`), not
-  Node-RED. `cmnd/<name>/brightness {"level": n}` forces a level, `-1` hands it
-  back, and every change publishes the rule that chose it to `stat/<name>/bright`.
-- Brightness overrides are RAM-only: **every reflash returns a panel to the
-  window and the light sensor**, so re-send the night stint after a deploy.
+- The forced brightness override is RAM-only: **every reflash returns a panel to
+  the shared LDR on MQTT**. Old NVS brightness/night keys are ignored.
 - The settings page is reachable from the glass (gear after the device name, or
-  hold the status bar); calibration can be left by itself after the fourth press.
+  hold the status bar) and now holds only CALIBRATE TOUCH and BACK; calibration
+  can be left by itself after the fourth press.
 
 ## Traps that have already cost time
 
@@ -123,10 +123,9 @@ saying anything worked.
   push land" answerable instead of reporting the version of the first configure.
 - `invert_color(true)` belongs to the ST7789 only. The CYD was once declared an
   ST7789 and came out as a colour negative.
-- Backlight is LEDC timer 0 / channel 0; the camera's XCLK must take timer 1,
-  because the camera driver's default silently reprograms the backlight.
-- The Freenove has no light sensor: the 30-second decision task is the only thing
-  that dims it. Do not remove it.
+- Backlight is LEDC timer 0 / channel 0; the status LED timer 2. If the camera is
+  ever re-enabled its XCLK must take timer 1, because the camera driver's
+  default silently reprograms the backlight.
 - Before the first state arrives a toggle press sends OFF, so the first press on a
   lamp that is already off looks like nothing happened.
 - Every mianesp dependency tracks `version: main`, so upstream moves under the
@@ -141,20 +140,20 @@ saying anything worked.
 - Office light: `nodered/office-light-control.json` keeps the room lit on presence
   while it is dark, with a 30-minute manual hold when someone presses the panel.
   The panel only publishes `cmnd/officelight/POWER`.
-- Other panels listen to `cmnd/panels/night {"on":true}` as well as their own
-  topics.
+- Shared LDR: `ldr3` publishes `tele/ldr/lux` (APDS9960) every 60 s; every panel
+  subscribes to it for brightness.
 
 ## Open work
 
 - `sunton` compiles and has never run; its touch ranges are placeholders.
-- `lux` is invented — `kLuxTable` per sensor, valid only at the exposure and frame
-  size beside it. `level` (0-100 mean) is the trustworthy half.
-- Ideas the user has raised: the light reading on screen, the QMI8658 IMU to wake
-  on pick-up and sleep face-down, battery level from the ADC divider.
+- The lux-to-brightness curve is a fixed log mapping in `main.cpp` (6-80%, 0 to
+  100,000 lux); it is a starting point, not yet judged against the rooms.
+- Ideas the user has raised: the shared lux reading on screen, the QMI8658 IMU to
+  wake on pick-up and sleep face-down, battery level from the ADC divider.
 
 ## Verify before claiming it works
 
 Build warning-free; the boot log's controller line (`ILI9341 320x240 up, touch ok`
 on the CYD); a tap that logs `tap '<label>'` for the button it visibly landed on;
-a `tele/<name>/light` reading that moves when a lamp does; and an OTA that rolls
-back when the image is deliberately broken.
+a `stat/<name>/bright` source changing to `ldr` after a `tele/ldr/lux` message;
+and an OTA that rolls back when the image is deliberately broken.
