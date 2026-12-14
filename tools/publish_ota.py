@@ -39,7 +39,7 @@ def on_connect(client, userdata, flags, rc, props=None):
 def on_message(client, userdata, msg):
     payload = msg.payload.decode()
     print("  ", payload, flush=True)
-    if '"progress": 100' in payload:
+    if '"progress":100' in payload.replace(" ", ""):
         done["ok"] = True
         done["finished"] = True
 

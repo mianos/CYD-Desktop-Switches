@@ -46,13 +46,14 @@ no Mac checkout.
 freenove, office and sunton, each from its own generated sdkconfig. The sunton
 one compiled for the first time when the switch was added; it has still never run.
 
-**All three panels run `02a3b35`** (settings page, 2026-12-03) and all three now
+**bedroom and tjbed run `dea9377`** (keep_bright, 2026-12-15) and all three
 report `touch_cal: "fitted"`, so every glass has a calibration in NVS and the gear
-path has been used on each. Flashing is per panel — `BOARD=` picks the image, the
-host picks the unit — so "did you flash them" has three answers and this is the
-record of all three. Brightness overrides are RAM-only: every reflash returns the
-panels to the window and the light sensor, which is why the night stint has to be
-re-sent after a deploy.
+path has been used on each. The office panel is not answering and did not get
+`dea9377` (last known `02a3b35`). Flashing is per panel — `BOARD=` picks the
+image, the host picks the unit — so "did you flash them" has three answers and
+this is the record of all of them. Brightness overrides are RAM-only: every
+reflash returns the panels to the window and the light sensor, which is why the
+night stint has to be re-sent after a deploy.
 
 **Night dimming is panel-local, not in Node-RED.** `night_from` / `night_to`
 (minutes after midnight, defaults 21:30-07:00) and `night_level` (6 %) beat the
@@ -60,7 +61,11 @@ light meter; `cmnd/<name>/brightness {"level": n}` forces a level and `-1` hands
 it back. Every change publishes to `stat/<name>/bright` with the rule that chose
 it. A 30-second task calls the decision function, because the Freenove has no
 light sensor and nothing else would fire there — do not remove it, or that panel
-stops dimming. `cmnd/panels/night {"on":true}` holds the night level until
+stops dimming. A config-wide `keep_bright` list names button labels whose ON
+state holds the backlight at `bright_ceil`, above both the night window and the
+light meter (source `keep_bright`); a forced level still wins. Bedroom and tjbed
+list `Rob Lamp`, `TJ LAMP` and `LIGHT`, and LIGHT now has a query so its state
+is known after a restart. `cmnd/panels/night {"on":true}` holds the night level until
 `night_to` comes round, and every panel listens on that broadcast topic as well
 as on `cmnd/<name>/...`.
 

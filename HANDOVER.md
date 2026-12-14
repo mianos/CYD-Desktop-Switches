@@ -37,9 +37,9 @@ from.
 
 | name | board | address | running | notes |
 |---|---|---|---|---|
-| `bedroom` | cyd | 131.84.1.81 | `02a3b35`, `ota_1` | touch `fitted`, uptime 3.2 d, wifi+mqtt up |
-| `tjbed` | freenove | 131.84.1.13 | `02a3b35`, `ota_1` | touch `fitted`, uptime 3.2 d |
-| `office` | office (S3) | office.mianos.com (131.84.1.63) | last known `02a3b35` | not answering today — check it is powered |
+| `bedroom` | cyd | 131.84.1.81 | `dea9377`, `ota_0` | touch `fitted`, wifi+mqtt up |
+| `tjbed` | freenove | 131.84.1.13 | `dea9377`, `ota_0` | touch `fitted`, wifi+mqtt up |
+| `office` | office (S3) | office.mianos.com (131.84.1.63) | last known `02a3b35` | not answering — did not get `dea9377` |
 
 `curl http://<host>/healthz` prints the identity that matters: `sensor` (the
 name in NVS), `config_topic`, the button list, and the touch calibration.
@@ -85,10 +85,12 @@ saying anything worked.
 
 ## Current state
 
-- All four boards build; three panels are in service on `02a3b35`.
-- `main` is two commits past `02a3b35` (`058d4b1`, `4bb1d3b`) and **neither
-  touches firmware** — they are `AGENTS.md` notes and
-  `nodered/office-light-control.json`. So the panels are on the current firmware.
+- All four boards build warning-free; `bedroom` and `tjbed` run `dea9377`.
+- `dea9377` adds the config-wide `keep_bright` list: while any named button
+  switch is ON the backlight is held at `bright_ceil` (source `keep_bright`) above
+  the night window and light meter; a forced level still wins. Both bedroom
+  configs list `Rob Lamp`, `TJ LAMP` and `LIGHT`, and LIGHT now has a query.
+- The old "two commits past `02a3b35`" reading is gone; `dea9377` is firmware.
 - Touch is calibrated on every panel; the response is printed by `/healthz`.
   Re-run the BOOT calibration rather than typing those numbers back after a chip
   erase — they are the record, not a restore path.
