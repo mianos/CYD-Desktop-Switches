@@ -161,7 +161,8 @@ from dimming the panel:
 {"keep_bright": ["LIGHT"]}
 ```
 
-The current bedroom, bed 2 and office configs all use `["LIGHT"]`.
+The live bedroom and bed 2 configs use
+`["Rob Lamp", "TJ LAMP", "LIGHT"]`; the office uses `["DESK", "LIGHT"]`.
 
 ## Settings
 

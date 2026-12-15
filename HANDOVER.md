@@ -85,14 +85,16 @@ saying anything worked.
 
 ## Current state
 
-- All four boards build warning-free; all three panels run `a1a1bd6` (shared-LDR
-  brightness with the settings-page brightness slider restored, 2026-12-15).
+- All four boards build warning-free; all three panels run `fcd1244` (shared-LDR
+  brightness, the settings-page brightness slider and the room-light
+  `keep_bright` rule, 2026-12-15).
 - Brightness follows the shared APDS9960 on MQTT (`tele/ldr/lux`): `levelForLux`
   maps lux logarithmically to 6-80% (0 lux -> 6%, 100,000 lux -> 80%). The board
   LDR/camera, night window, floor/ceil/auto_dim settings,
   `tele/<name>/light`, `cmnd/<name>/night` and `cmnd/panels/night` are gone.
-  The config's `keep_bright` list is back, with `["LIGHT"]` on all three panels,
-  so the room light being ON holds the backlight at `CONFIG_PANEL_BRIGHTNESS`
+  The config's `keep_bright` list is back: the bedrooms list
+  `["Rob Lamp", "TJ LAMP", "LIGHT"]` and the office lists `["DESK", "LIGHT"]`,
+  so a room light being ON holds the backlight at `CONFIG_PANEL_BRIGHTNESS`
   instead of dimming on the shared LDR. `cmnd/<name>/brightness {"level": n}`
   still forces a level; `-1` returns to the LDR / `keep_bright` rules, and
   `stat/<name>/bright` reports source `ldr`, `keep_bright`, `forced` or `boot`.

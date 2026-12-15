@@ -46,8 +46,8 @@ no Mac checkout.
 freenove, office and sunton, each from its own generated sdkconfig. The sunton
 one compiled for the first time when the switch was added; it has still never run.
 
-**All three panels run `a1a1bd6`** (shared-LDR brightness plus the restored
-brightness slider/AUTO, 2026-12-15) and report
+**All three panels run `fcd1244`** (shared-LDR brightness, restored
+brightness slider/AUTO and the room-light `keep_bright` rule, 2026-12-15) and report
 `touch_cal: "fitted"`, so every glass has a calibration in NVS and the gear path
 has been used on each. Flashing is per panel — `BOARD=` picks the image, the
 host picks the unit — so "did you flash them" has three answers and this is the
@@ -61,8 +61,9 @@ panel-local.** All panels subscribe to `tele/ldr/lux`; `levelForLux()` in
 and `-1` returns to the LDR; every change publishes to `stat/<name>/bright` with
 source `ldr`, `keep_bright`, `forced` or `boot`. The config's `keep_bright` list
 names buttons whose ON state holds the backlight at `CONFIG_PANEL_BRIGHTNESS`
-instead of following the LDR; all three live configs list `["LIGHT"]`, so the
-bedroom overhead and the office light both stop the dimming while they are on.
+instead of following the LDR; the bedrooms list `["Rob Lamp", "TJ LAMP", "LIGHT"]`
+and the office lists `["DESK", "LIGHT"]`, so any of those lights being on stops
+the dimming.
 The onboard LDR and camera are no longer read, `LightSensor.cpp` is gone, and
 there is no night window, `auto_dim`, `bright_ceil`/`bright_floor`,
 `tele/<name>/light`, or `cmnd/panels/night`. The ldr3 publishes every 60 s by
