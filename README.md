@@ -162,7 +162,8 @@ from dimming the panel:
 ```
 
 The live bedroom and bed 2 configs use
-`["Rob Lamp", "TJ LAMP", "LIGHT"]`; the office uses `["DESK", "LIGHT"]`.
+`["Rob Lamp", "TJ LAMP", "LIGHT"]`; the office uses `["LIGHT"]` only. The desk
+lamp (the office's `DESK` button) does not hold the backlight on.
 
 ## Settings
 

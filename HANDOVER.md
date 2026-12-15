@@ -93,8 +93,8 @@ saying anything worked.
   LDR/camera, night window, floor/ceil/auto_dim settings,
   `tele/<name>/light`, `cmnd/<name>/night` and `cmnd/panels/night` are gone.
   The config's `keep_bright` list is back: the bedrooms list
-  `["Rob Lamp", "TJ LAMP", "LIGHT"]` and the office lists `["DESK", "LIGHT"]`,
-  so a room light being ON holds the backlight at `CONFIG_PANEL_BRIGHTNESS`
+  `["Rob Lamp", "TJ LAMP", "LIGHT"]` and the office lists `["LIGHT"]` only,
+  so the room light being ON holds the backlight at `CONFIG_PANEL_BRIGHTNESS`
   instead of dimming on the shared LDR. `cmnd/<name>/brightness {"level": n}`
   still forces a level; `-1` returns to the LDR / `keep_bright` rules, and
   `stat/<name>/bright` reports source `ldr`, `keep_bright`, `forced` or `boot`.
