@@ -56,7 +56,7 @@ returns the panels to the shared LDR on MQTT.
 
 **Brightness is driven by the shared APDS9960 (`ldr3`) on MQTT, not by anything
 panel-local.** All panels subscribe to `tele/ldr/lux`; `levelForLux()` in
-`main.cpp` maps its `lux` field logarithmically to 6-80% (0 lux -> 6%,
+`main.cpp` maps its `lux` field logarithmically to 30-80% (0 lux -> 30%,
 100,000 lux -> 80%). `cmnd/<name>/brightness {"level": n}` still forces a level
 and `-1` returns to the LDR; every change publishes to `stat/<name>/bright` with
 source `ldr`, `keep_bright`, `forced` or `boot`. The config's `keep_bright` list
@@ -117,8 +117,8 @@ its pins come from the Sunton BSP and its touch ranges are placeholders.
 Still guesses, on all boards:
 
 1. **The lux-to-brightness curve is a fixed guess.** `levelForLux()` maps 0 lux
-   to 6% and 100,000 lux to 80% on a log scale, chosen to preserve the old
-   floor/ceiling; nobody has judged it against the rooms yet.
+   to 30% and 100,000 lux to 80% on a log scale. The 6% floor was unreadable on
+   the glass at night; 30% is the readable floor, still to be judged in use.
 
 2. **The firmware server is slow.** ~25 KB/s, single-threaded, so a deploy takes
    a minute or two.

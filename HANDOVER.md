@@ -89,7 +89,7 @@ saying anything worked.
   brightness, the settings-page brightness slider and the room-light
   `keep_bright` rule, 2026-12-15).
 - Brightness follows the shared APDS9960 on MQTT (`tele/ldr/lux`): `levelForLux`
-  maps lux logarithmically to 6-80% (0 lux -> 6%, 100,000 lux -> 80%). The board
+  maps lux logarithmically to 30-80% (0 lux -> 30%, 100,000 lux -> 80%). The board
   LDR/camera, night window, floor/ceil/auto_dim settings,
   `tele/<name>/light`, `cmnd/<name>/night` and `cmnd/panels/night` are gone.
   The config's `keep_bright` list is back: the bedrooms list
@@ -152,7 +152,7 @@ saying anything worked.
 ## Open work
 
 - `sunton` compiles and has never run; its touch ranges are placeholders.
-- The lux-to-brightness curve is a fixed log mapping in `main.cpp` (6-80%, 0 to
+- The lux-to-brightness curve is a fixed log mapping in `main.cpp` (30-80%, 0 to
   100,000 lux); it is a starting point, not yet judged against the rooms.
 - Ideas the user has raised: the shared lux reading on screen, the QMI8658 IMU to
   wake on pick-up and sleep face-down, battery level from the ADC divider.

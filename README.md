@@ -122,7 +122,7 @@ The broker, the port and the optional username come from `local_settings.h` (or
 - Optional `query`, re-sent on connect and every `poll_s`, so state missed while
   offline repairs itself.
 - The shared APDS9960 on MQTT (`tele/ldr/lux`) drives the backlight, mapped
-  logarithmically to 6-80%. A button named in the config's `keep_bright` list
+  logarithmically to 30-80%. A button named in the config's `keep_bright` list
   (the room's `LIGHT`) holds the backlight at `CONFIG_PANEL_BRIGHTNESS` while it
   is ON. There is no local light sensor or night rule.
 - Daily clock, Wi-Fi/MQTT status and the IR bridge's last-seen on the status row.
@@ -186,10 +186,11 @@ when a `keep_bright` button is ON, which holds the backlight at
 backlight:
 
 ```text
-level = 6 + 74 * clamp(log10(lux + 1) / 5, 0, 1)
+level = 30 + 50 * clamp(log10(lux + 1) / 5, 0, 1)
 ```
 
-So 0 lux is 6% and 100,000 lux is 80%. The mapping and range are fixed in
+So 0 lux is 30% and 100,000 lux is 80%. The 30% floor keeps the glass readable
+at night; the mapping and range are fixed in
 `main/main.cpp` (`levelForLux`). Before the first reading arrives the panel uses
 `CONFIG_PANEL_BRIGHTNESS` (80%).
 

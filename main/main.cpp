@@ -156,12 +156,13 @@ int s_forcedLevel = -1;  // cmnd/<name>/brightness, -1 = follow tele/ldr/lux
 int s_ldrLevel = -1;     // last level mapped from tele/ldr/lux
 std::string s_lastSource;
 
-// Fixed night/day mapping for the shared APDS9960 on MQTT: 0 lux is the old
-// floor, 100,000 lux the old ceiling, with equal steps per decade of light.
+// Fixed night/day mapping for the shared APDS9960 on MQTT: 0 lux is a readable
+// night floor, 100,000 lux the ceiling, with equal steps per decade of light.
+// A 6% floor was too dark to read on the glass at night.
 int levelForLux(float lux) {
     if (!std::isfinite(lux) || lux < 0) lux = 0;
     const float t = std::clamp(log10f(lux + 1.0f) / 5.0f, 0.0f, 1.0f);
-    constexpr int kMinBrightness = 6;
+    constexpr int kMinBrightness = 30;
     constexpr int kMaxBrightness = 80;
     return static_cast<int>(lroundf(kMinBrightness + (kMaxBrightness - kMinBrightness) * t));
 }
