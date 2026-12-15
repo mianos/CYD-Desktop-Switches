@@ -46,8 +46,8 @@ no Mac checkout.
 freenove, office and sunton, each from its own generated sdkconfig. The sunton
 one compiled for the first time when the switch was added; it has still never run.
 
-**All three panels run `f4e44c4`** (shared-LDR brightness with the per-panel
-Minimum slider, restored brightness slider/AUTO and the room-light
+**All three panels run `2ee6ac8`** (shared-LDR brightness with the per-panel
+Min brightness slider, restored brightness slider/AUTO and the room-light
 `keep_bright` rule, 2026-12-15) and report
 `touch_cal: "fitted"`, so every glass has a calibration in NVS and the gear path
 has been used on each. Flashing is per panel — `BOARD=` picks the image, the

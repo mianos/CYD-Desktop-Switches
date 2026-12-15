@@ -85,8 +85,8 @@ saying anything worked.
 
 ## Current state
 
-- All four boards build warning-free; all three panels run `f4e44c4` (shared-LDR
-  brightness with the per-panel Minimum slider, the settings-page brightness
+- All four boards build warning-free; all three panels run `2ee6ac8` (shared-LDR
+  brightness with the per-panel Min brightness slider, the settings-page brightness
   slider and the room-light `keep_bright` rule, 2026-12-15).
 - Brightness follows the shared APDS9960 on MQTT (`tele/ldr/lux`): `levelForLux`
   maps lux logarithmically from each panel's persisted `min_brightness` floor
