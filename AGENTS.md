@@ -46,7 +46,7 @@ no Mac checkout.
 freenove, office and sunton, each from its own generated sdkconfig. The sunton
 one compiled for the first time when the switch was added; it has still never run.
 
-**All three panels run `2ee6ac8`** (shared-LDR brightness with the per-panel
+**All three panels run `be3a2de`** (shared-LDR brightness with the per-panel
 Min brightness slider, restored brightness slider/AUTO and the room-light
 `keep_bright` rule, 2026-12-15) and report
 `touch_cal: "fitted"`, so every glass has a calibration in NVS and the gear path
