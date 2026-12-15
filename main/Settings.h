@@ -29,6 +29,9 @@ struct Settings : SettingsBase {
     std::string mqttUser;
     std::string mqttPass;
     std::string sensorName = PANEL_SENSOR_NAME;
+    // LDR mapping floor, percent. 0 lux maps here instead of to the old 6%;
+    // set on the panel's settings page and persisted in NVS.
+    int         minBrightness = 30;
 
     explicit Settings(NvsStorageManager& nvs) : SettingsBase(nvs) {
         field("mqtt_server",  mqttServer);
@@ -36,6 +39,7 @@ struct Settings : SettingsBase {
         field("mqtt_user",    mqttUser);
         field("mqtt_pass",    mqttPass);
         field("sensor_name",  sensorName);
+        field("min_brightness", minBrightness);
         load();
     }
 };

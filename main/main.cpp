@@ -137,6 +137,7 @@ NvsStorageManager* g_nvs = nullptr;
 MqttClient* g_mqtt = nullptr;
 
 void applyBrightness();
+void refreshLdrLevel();
 
 // cmnd/<name>/settings — apply + persist a partial settings JSON blob.
 esp_err_t handleSettings(MqttClient*, const std::string&, const JsonWrapper& doc, void* ctx) {
@@ -144,9 +145,12 @@ esp_err_t handleSettings(MqttClient*, const std::string&, const JsonWrapper& doc
   settings->loadFromJson(doc);
   // Persisted before the restart, so a failed rename is recoverable.
   settings->sensorName = clampedHostname(settings->sensorName);
+  settings->minBrightness = std::clamp(settings->minBrightness, 1, 80);
   settings->save();
   settings->log();
   // Applied now, so the change is visible while the sender is still looking.
+  ui::setMinimumBrightness(settings->minBrightness);
+  refreshLdrLevel();
   applyBrightness();
   return ESP_OK;
 }
@@ -154,17 +158,23 @@ esp_err_t handleSettings(MqttClient*, const std::string&, const JsonWrapper& doc
 int s_appliedBrightness = -1;
 int s_forcedLevel = -1;  // cmnd/<name>/brightness, -1 = follow tele/ldr/lux
 int s_ldrLevel = -1;     // last level mapped from tele/ldr/lux
+float s_lastLux = -1.0f;
 std::string s_lastSource;
 
 // Fixed night/day mapping for the shared APDS9960 on MQTT: 0 lux is a readable
 // night floor, 100,000 lux the ceiling, with equal steps per decade of light.
 // A 6% floor was too dark to read on the glass at night.
-int levelForLux(float lux) {
+int levelForLux(float lux, int minBrightness) {
     if (!std::isfinite(lux) || lux < 0) lux = 0;
     const float t = std::clamp(log10f(lux + 1.0f) / 5.0f, 0.0f, 1.0f);
-    constexpr int kMinBrightness = 30;
     constexpr int kMaxBrightness = 80;
-    return static_cast<int>(lroundf(kMinBrightness + (kMaxBrightness - kMinBrightness) * t));
+    const int floor = std::clamp(minBrightness, 1, kMaxBrightness);
+    return static_cast<int>(lroundf(floor + (kMaxBrightness - floor) * t));
+}
+
+void refreshLdrLevel() {
+    if (!g_settings || s_lastLux < 0.0f) return;
+    s_ldrLevel = levelForLux(s_lastLux, g_settings->minBrightness);
 }
 
 // One place that applies the backlight: a forced MQTT level, a room light from
@@ -205,7 +215,8 @@ void applyBrightness() {
 esp_err_t handleLdr(MqttClient*, const std::string&, const JsonWrapper& doc, void*) {
     double lux = 0;
     if (!doc.GetField("lux", lux) || !std::isfinite(lux)) return ESP_OK;
-    s_ldrLevel = levelForLux(static_cast<float>(lux));
+    s_lastLux = static_cast<float>(lux);
+    s_ldrLevel = levelForLux(s_lastLux, g_settings ? g_settings->minBrightness : 30);
     ESP_LOGI(TAG, "bus lux %.1f -> %d%%", lux, s_ldrLevel);
     applyBrightness();
     return ESP_OK;
@@ -492,6 +503,7 @@ extern "C" void app_main(void) {
   // Clamp: the name is also the hostname and the MQTT client id.
   settings.sensorName = clampedHostname(settings.sensorName);
   settings.log();
+  ui::setMinimumBrightness(settings.minBrightness);
 
   // Read before WiFiManager starts, which clears the record.
   g_haveCreds.store(loadStoredWifiCreds(g_creds));

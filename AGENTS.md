@@ -57,9 +57,10 @@ returns the panels to the shared LDR on MQTT.
 
 **Brightness is driven by the shared APDS9960 (`ldr3`) on MQTT, not by anything
 panel-local.** All panels subscribe to `tele/ldr/lux`; `levelForLux()` in
-`main.cpp` maps its `lux` field logarithmically to 30-80% (0 lux -> 30%,
-100,000 lux -> 80%). `cmnd/<name>/brightness {"level": n}` still forces a level
-and `-1` returns to the LDR; every change publishes to `stat/<name>/bright` with
+`main.cpp` maps its `lux` field logarithmically from the per-panel
+`min_brightness` floor (default 30) to 80%. `cmnd/<name>/brightness {"level": n}`
+still forces a level and `-1` returns to the LDR; every change publishes to
+`stat/<name>/bright` with
 source `ldr`, `keep_bright`, `forced` or `boot`. The config's `keep_bright` list
 names buttons whose ON state holds the backlight at `CONFIG_PANEL_BRIGHTNESS`
 instead of following the LDR; the bedrooms list `["Rob Lamp", "TJ LAMP", "LIGHT"]`
@@ -73,11 +74,12 @@ message.
 
 **The second page is a settings page, reachable from the glass.** The gear just
 after the device name (or holding the status bar) opens it: brightness slider,
-AUTO (LDR), CALIBRATE TOUCH and BACK. The slider forces a level via
-`cmnd/<name>/brightness`; AUTO sends `-1` to return to the LDR / `keep_bright`
-rules. NIGHT and the local brightness logic remain gone. Calibration returns by
-itself after the fourth press; BOOT still starts it directly, which is the only
-way in on a panel whose touch is too far out to hit the gear.
+Minimum slider, AUTO (LDR), CALIBRATE TOUCH and BACK. The brightness slider
+forces a level via `cmnd/<name>/brightness`; Minimum writes `min_brightness`
+(1-80, NVS-persisted); AUTO sends `-1` to return to the LDR / `keep_bright`
+rules. NIGHT and the local sensor brightness logic remain gone. Calibration
+returns by itself after the fourth press; BOOT still starts it directly, which
+is the only way in on a panel whose touch is too far out to hit the gear.
 
 **The bedroom CYD is in service as `bedroom` on `131.84.1.81`:** display, touch
 (button hit testing), shared-LDR brightness, Wi-Fi provisioning, MQTT

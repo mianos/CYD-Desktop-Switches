@@ -122,7 +122,8 @@ The broker, the port and the optional username come from `local_settings.h` (or
 - Optional `query`, re-sent on connect and every `poll_s`, so state missed while
   offline repairs itself.
 - The shared APDS9960 on MQTT (`tele/ldr/lux`) drives the backlight, mapped
-  logarithmically to 30-80%. A button named in the config's `keep_bright` list
+  logarithmically from a per-panel Minimum floor (default 30) to 80%. A button
+  named in the config's `keep_bright` list
   (the room's `LIGHT`) holds the backlight at `CONFIG_PANEL_BRIGHTNESS` while it
   is ON. There is no local light sensor or night rule.
 - Daily clock, Wi-Fi/MQTT status and the IR bridge's last-seen on the status row.
@@ -174,23 +175,31 @@ NVS, via `cmnd/<name>/settings`:
 ```
 
 The name is also the hostname and topic base and is capped at 32 characters.
-`mqtt_server`, `mqtt_port`, `mqtt_user` and `mqtt_pass` are also accepted. The
-old brightness/night keys (`auto_dim`, `bright_ceil`, `bright_floor`,
-`light_poll_s`, `night_from`, `night_to`, `night_level`) are gone and ignored.
+`mqtt_server`, `mqtt_port`, `mqtt_user`, `mqtt_pass` and
+`min_brightness` (1-80, default 30) are also accepted. The old brightness/night
+keys (`auto_dim`, `bright_ceil`, `bright_floor`, `light_poll_s`, `night_from`,
+`night_to`, `night_level`) are gone and ignored.
+
+The LDR night floor can also be set over MQTT:
+
+```bash
+mosquitto_pub -t cmnd/bedroom/settings -m '{"min_brightness":30}'
+```
 
 ## Brightness
 
 All panels follow the shared APDS9960 device on MQTT (`tele/ldr/lux`), except
 when a `keep_bright` button is ON, which holds the backlight at
-`CONFIG_PANEL_BRIGHTNESS` (80%). The LDR `lux` field maps logarithmically to the
-backlight:
+`CONFIG_PANEL_BRIGHTNESS` (80%). The LDR `lux` field maps logarithmically from
+the per-panel `min_brightness` floor (default 30) to the 80% ceiling:
 
 ```text
-level = 30 + 50 * clamp(log10(lux + 1) / 5, 0, 1)
+level = floor + (80 - floor) * clamp(log10(lux + 1) / 5, 0, 1)
 ```
 
-So 0 lux is 30% and 100,000 lux is 80%. The 30% floor keeps the glass readable
-at night; the mapping and range are fixed in
+So with the default floor, 0 lux is 30% and 100,000 lux is 80%. The floor keeps
+the glass readable at night and is adjustable on each panel; the mapping and
+range are fixed in
 `main/main.cpp` (`levelForLux`). Before the first reading arrives the panel uses
 `CONFIG_PANEL_BRIGHTNESS` (80%).
 
@@ -228,7 +237,8 @@ near the target, so brushing the page does not consume a corner.
 
 The gear after the device name opens it, and holding the status bar does too.
 It holds the **brightness slider**, **AUTO (LDR)**, **CALIBRATE TOUCH** and
-**BACK**. Dragging the slider forces that brightness over MQTT; AUTO hands the
+**BACK**, plus a **Minimum** slider. Dragging Brightness forces that level over
+MQTT; Minimum sets the LDR floor and is saved in NVS. AUTO hands the
 backlight back to the LDR / `keep_bright` rules. A hold anywhere returns. NIGHT
 is gone.
 

@@ -588,7 +588,10 @@ struct Rect {
 };
 
 Rect backRect() { return {board::kWidth - 96, 6, 84, 30}; }
-Rect trackRect() { return {24, board::kHeight * 2 / 5, board::kWidth - 48, 12}; }
+Rect trackRect() { return {24, board::kHeight * 25 / 100, board::kWidth - 48, 12}; }
+Rect minTrackRect() {
+  return {24, board::kHeight * 47 / 100, board::kWidth - 48, 12};
+}
 Rect autoRect() {
   return {24, board::kHeight * 5 / 8, board::kWidth - 48, board::kHeight / 7};
 }
@@ -614,7 +617,10 @@ void sendSelf(const char* topic, const std::string& payload) {
 }
 
 int s_setLevel = 50;
+int s_minLevel = 30;
+int s_sentMinLevel = 30;
 bool s_dragging = false;
+bool s_draggingMin = false;
 
 void setLevelFromX(int x) {
   const Rect t = trackRect();
@@ -627,25 +633,43 @@ void setLevelFromX(int x) {
   sendSelf("brightness", buf);
 }
 
-void drawSettingsPage() {
-  fill(rgb565(10, 11, 24));
+void setMinimumFromX(int x) {
+  const Rect t = minTrackRect();
+  int level = static_cast<int>(lroundf((x - t.x) * 100.0f / static_cast<float>(t.w)));
+  level = std::clamp(level, 1, 80);
+  s_minLevel = level;
+}
+
+void commitMinimum() {
+  if (s_minLevel == s_sentMinLevel) return;
+  s_sentMinLevel = s_minLevel;
+  char buf[40];
+  snprintf(buf, sizeof buf, "{\"min_brightness\":%d}", s_minLevel);
+  sendSelf("settings", buf);
+}
+
+void drawSlider(const Rect& t, int level, const char* label) {
   const int w = board::kWidth;
-  drawTextAt(font::mid, 24, 18, "Settings", rgb565(198, 205, 228));
-  drawButton(backRect(), "BACK", false);
-
-  const Rect t = trackRect();
-  if (!s_dragging) s_setLevel = display::currentBrightness();
-
   char value[8];
-  snprintf(value, sizeof value, "%d%%", s_setLevel);
-  drawTextAt(font::small, 24, t.y - 24, "Brightness", rgb565(150, 158, 186));
+  snprintf(value, sizeof value, "%d%%", level);
+  drawTextAt(font::small, 24, t.y - 24, label, rgb565(150, 158, 186));
   drawTextAt(font::small, w - 24 - textW(font::small, value), t.y - 24, value,
              rgb565(198, 205, 228));
 
   rect(t.x, t.y, t.w, t.h, rgb565(28, 30, 50));
-  const int knob = t.x + t.w * s_setLevel / 100;
+  const int knob = t.x + t.w * level / 100;
   rect(t.x, t.y, knob - t.x, t.h, rgb565(0, 150, 255));
   disc(knob, t.y + t.h / 2, 9, rgb565(198, 205, 228));
+}
+
+void drawSettingsPage() {
+  fill(rgb565(10, 11, 24));
+  drawTextAt(font::mid, 24, 18, "Settings", rgb565(198, 205, 228));
+  drawButton(backRect(), "BACK", false);
+
+  if (!s_dragging) s_setLevel = display::currentBrightness();
+  drawSlider(trackRect(), s_setLevel, "Brightness");
+  drawSlider(minTrackRect(), s_minLevel, "Minimum");
 
   drawButton(autoRect(), "AUTO (LDR)", false);
   drawButton(calRect(), "CALIBRATE TOUCH", false);
@@ -659,7 +683,16 @@ void settingsTap(int x, int y) {
   const Rect t = trackRect();
   if (y >= t.y - 18 && y <= t.y + t.h + 18 && x >= t.x - 10 && x <= t.x + t.w + 10) {
     s_dragging = true;
+    s_draggingMin = false;
     setLevelFromX(x);
+    return;
+  }
+  const Rect mt = minTrackRect();
+  if (y >= mt.y - 18 && y <= mt.y + mt.h + 18 &&
+      x >= mt.x - 10 && x <= mt.x + mt.w + 10) {
+    s_draggingMin = true;
+    s_dragging = false;
+    setMinimumFromX(x);
     return;
   }
   if (hit(x, y, autoRect())) {
@@ -848,6 +881,11 @@ void setStateChangedHandler(void (*handler)()) {
   s_stateChanged = handler;
 }
 
+void setMinimumBrightness(int percent) {
+  s_minLevel = std::clamp(percent, 1, 80);
+  s_sentMinLevel = s_minLevel;
+}
+
 bool keepBright() {
   for (const auto& label : s_cfg.keepBright)
     for (const auto& b : s_cfg.buttons)
@@ -922,7 +960,15 @@ void run() {
       setLevelFromX(x);
       dirty = true;
     }
-    if (!pressed) s_dragging = false;
+    if (pressed && s_draggingMin && s_page == Page::settings) {
+      setMinimumFromX(x);
+      dirty = true;
+    }
+    if (!pressed) {
+      if (s_draggingMin) commitMinimum();
+      s_dragging = false;
+      s_draggingMin = false;
+    }
 
     // A finished calibration leaves by itself, so the page needs no exit.
     if (s_page == Page::calibration && s_calState != CalState::active &&

@@ -89,7 +89,8 @@ saying anything worked.
   brightness with the 30% night floor, the settings-page brightness slider and
   the room-light `keep_bright` rule, 2026-12-15).
 - Brightness follows the shared APDS9960 on MQTT (`tele/ldr/lux`): `levelForLux`
-  maps lux logarithmically to 30-80% (0 lux -> 30%, 100,000 lux -> 80%). The board
+  maps lux logarithmically from each panel's persisted `min_brightness` floor
+  (default 30) to 80%. The board
   LDR/camera, night window, floor/ceil/auto_dim settings,
   `tele/<name>/light`, `cmnd/<name>/night` and `cmnd/panels/night` are gone.
   The config's `keep_bright` list is back: the bedrooms list
@@ -98,6 +99,7 @@ saying anything worked.
   instead of dimming on the shared LDR. `cmnd/<name>/brightness {"level": n}`
   still forces a level; `-1` returns to the LDR / `keep_bright` rules, and
   `stat/<name>/bright` reports source `ldr`, `keep_bright`, `forced` or `boot`.
+  Each panel's Minimum slider sets `min_brightness` (1-80, default 30) in NVS.
 - The ldr3 publishes every 60 s by default, so a fresh boot sits at
   `CONFIG_PANEL_BRIGHTNESS` (80%) until the first `tele/ldr/lux` message.
 - Touch is calibrated on every panel; the response is printed by `/healthz`.
@@ -106,9 +108,10 @@ saying anything worked.
 - The forced brightness override is RAM-only: **every reflash returns a panel to
   the shared LDR on MQTT**. Old NVS brightness/night keys are ignored.
 - The settings page is reachable from the glass (gear after the device name, or
-  hold the status bar): brightness slider, AUTO (LDR), CALIBRATE TOUCH and BACK;
-  calibration can be left by itself after the fourth press. The slider forces a
-  level and AUTO returns the panel to the LDR / `keep_bright` rules.
+  hold the status bar): brightness slider, Minimum slider, AUTO (LDR),
+  CALIBRATE TOUCH and BACK; calibration can be left by itself after the fourth
+  press. Brightness forces a level, Minimum sets the LDR floor, and AUTO returns
+  the panel to the LDR / `keep_bright` rules.
 
 ## Traps that have already cost time
 
@@ -152,8 +155,9 @@ saying anything worked.
 ## Open work
 
 - `sunton` compiles and has never run; its touch ranges are placeholders.
-- The lux-to-brightness curve is a fixed log mapping in `main.cpp` (30-80%, 0 to
-  100,000 lux); it is a starting point, not yet judged against the rooms.
+- The lux-to-brightness curve is a log mapping in `main.cpp` from the per-panel
+  Minimum floor (default 30) to 80%, over 0 to 100,000 lux; the floor is now
+  adjustable on the glass.
 - Ideas the user has raised: the shared lux reading on screen, the QMI8658 IMU to
   wake on pick-up and sleep face-down, battery level from the ADC divider.
 

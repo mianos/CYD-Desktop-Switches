@@ -21,6 +21,9 @@ void init(const cfg::UiConfig& config, MqttClient* mqtt,
 // Called when any button's ON/OFF state changes (MQTT report or local tap).
 void setStateChangedHandler(void (*handler)());
 
+// Keep the settings page's Minimum slider in step with the persisted setting.
+void setMinimumBrightness(int percent);
+
 // True while any button named in keep_bright is ON.
 bool keepBright();
 
