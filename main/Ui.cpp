@@ -588,9 +588,9 @@ struct Rect {
 };
 
 Rect backRect() { return {board::kWidth - 96, 6, 84, 30}; }
-Rect trackRect() { return {24, board::kHeight * 25 / 100, board::kWidth - 48, 12}; }
+Rect trackRect() { return {24, board::kHeight * 27 / 100, board::kWidth - 48, 12}; }
 Rect minTrackRect() {
-  return {24, board::kHeight * 47 / 100, board::kWidth - 48, 12};
+  return {24, board::kHeight * 51 / 100, board::kWidth - 48, 12};
 }
 Rect autoRect() {
   return {24, board::kHeight * 5 / 8, board::kWidth - 48, board::kHeight / 7};
@@ -669,7 +669,7 @@ void drawSettingsPage() {
 
   if (!s_dragging) s_setLevel = display::currentBrightness();
   drawSlider(trackRect(), s_setLevel, "Brightness");
-  drawSlider(minTrackRect(), s_minLevel, "Minimum");
+  drawSlider(minTrackRect(), s_minLevel, "Min brightness");
 
   drawButton(autoRect(), "AUTO (LDR)", false);
   drawButton(calRect(), "CALIBRATE TOUCH", false);
@@ -681,14 +681,14 @@ void settingsTap(int x, int y) {
     return;
   }
   const Rect t = trackRect();
-  if (y >= t.y - 18 && y <= t.y + t.h + 18 && x >= t.x - 10 && x <= t.x + t.w + 10) {
+  if (y >= t.y - 10 && y <= t.y + t.h + 10 && x >= t.x - 10 && x <= t.x + t.w + 10) {
     s_dragging = true;
     s_draggingMin = false;
     setLevelFromX(x);
     return;
   }
   const Rect mt = minTrackRect();
-  if (y >= mt.y - 18 && y <= mt.y + mt.h + 18 &&
+  if (y >= mt.y - 10 && y <= mt.y + mt.h + 10 &&
       x >= mt.x - 10 && x <= mt.x + mt.w + 10) {
     s_draggingMin = true;
     s_dragging = false;
@@ -884,6 +884,10 @@ void setStateChangedHandler(void (*handler)()) {
 void setMinimumBrightness(int percent) {
   s_minLevel = std::clamp(percent, 1, 80);
   s_sentMinLevel = s_minLevel;
+}
+
+int minimumBrightness() {
+  return s_minLevel;
 }
 
 bool keepBright() {

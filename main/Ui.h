@@ -23,6 +23,7 @@ void setStateChangedHandler(void (*handler)());
 
 // Keep the settings page's Minimum slider in step with the persisted setting.
 void setMinimumBrightness(int percent);
+int minimumBrightness();
 
 // True while any button named in keep_bright is ON.
 bool keepBright();

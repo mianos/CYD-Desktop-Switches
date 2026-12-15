@@ -84,6 +84,7 @@ void PanelWebServer::populate_healthz_fields(WebContext*, JsonWrapper& json) {
     json.AddItem("sensor", m_sensor);
     json.AddItem("config_topic", "cmnd/" + m_sensor + "/config");
     json.AddItem("buttons", m_buttons);
+    json.AddItem("min_brightness", ui::minimumBrightness());
     // NVS holds the only copy of a fitted map, so it is reported for backup.
     ui::TouchMap cal{};
     const bool fitted = ui::calibration(cal);

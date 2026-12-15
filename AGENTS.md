@@ -74,8 +74,8 @@ message.
 
 **The second page is a settings page, reachable from the glass.** The gear just
 after the device name (or holding the status bar) opens it: brightness slider,
-Minimum slider, AUTO (LDR), CALIBRATE TOUCH and BACK. The brightness slider
-forces a level via `cmnd/<name>/brightness`; Minimum writes `min_brightness`
+Min brightness slider, AUTO (LDR), CALIBRATE TOUCH and BACK. The brightness slider
+forces a level via `cmnd/<name>/brightness`; Min brightness writes `min_brightness`
 (1-80, NVS-persisted); AUTO sends `-1` to return to the LDR / `keep_bright`
 rules. NIGHT and the local sensor brightness logic remain gone. Calibration
 returns by itself after the fourth press; BOOT still starts it directly, which

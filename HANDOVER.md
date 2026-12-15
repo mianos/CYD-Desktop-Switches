@@ -99,7 +99,8 @@ saying anything worked.
   instead of dimming on the shared LDR. `cmnd/<name>/brightness {"level": n}`
   still forces a level; `-1` returns to the LDR / `keep_bright` rules, and
   `stat/<name>/bright` reports source `ldr`, `keep_bright`, `forced` or `boot`.
-  Each panel's Minimum slider sets `min_brightness` (1-80, default 30) in NVS.
+  Each panel's Min brightness slider sets `min_brightness` (1-80, default 30) in
+  NVS; `/healthz` reports it as `min_brightness`.
 - The ldr3 publishes every 60 s by default, so a fresh boot sits at
   `CONFIG_PANEL_BRIGHTNESS` (80%) until the first `tele/ldr/lux` message.
 - Touch is calibrated on every panel; the response is printed by `/healthz`.
@@ -108,9 +109,9 @@ saying anything worked.
 - The forced brightness override is RAM-only: **every reflash returns a panel to
   the shared LDR on MQTT**. Old NVS brightness/night keys are ignored.
 - The settings page is reachable from the glass (gear after the device name, or
-  hold the status bar): brightness slider, Minimum slider, AUTO (LDR),
+  hold the status bar): brightness slider, Min brightness slider, AUTO (LDR),
   CALIBRATE TOUCH and BACK; calibration can be left by itself after the fourth
-  press. Brightness forces a level, Minimum sets the LDR floor, and AUTO returns
+  press. Brightness forces a level, Min brightness sets the LDR floor, and AUTO returns
   the panel to the LDR / `keep_bright` rules.
 
 ## Traps that have already cost time

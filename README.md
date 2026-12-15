@@ -237,8 +237,8 @@ near the target, so brushing the page does not consume a corner.
 
 The gear after the device name opens it, and holding the status bar does too.
 It holds the **brightness slider**, **AUTO (LDR)**, **CALIBRATE TOUCH** and
-**BACK**, plus a **Minimum** slider. Dragging Brightness forces that level over
-MQTT; Minimum sets the LDR floor and is saved in NVS. AUTO hands the
+**BACK**, plus a **Min brightness** slider. Dragging Brightness forces that level
+over MQTT; Min brightness sets the LDR floor and is saved in NVS. AUTO hands the
 backlight back to the LDR / `keep_bright` rules. A hold anywhere returns. NIGHT
 is gone.
 
