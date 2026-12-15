@@ -85,9 +85,9 @@ saying anything worked.
 
 ## Current state
 
-- All four boards build warning-free; all three panels run `fcd1244` (shared-LDR
-  brightness, the settings-page brightness slider and the room-light
-  `keep_bright` rule, 2026-12-15).
+- All four boards build warning-free; all three panels run `18dcd2a` (shared-LDR
+  brightness with the 30% night floor, the settings-page brightness slider and
+  the room-light `keep_bright` rule, 2026-12-15).
 - Brightness follows the shared APDS9960 on MQTT (`tele/ldr/lux`): `levelForLux`
   maps lux logarithmically to 30-80% (0 lux -> 30%, 100,000 lux -> 80%). The board
   LDR/camera, night window, floor/ceil/auto_dim settings,
