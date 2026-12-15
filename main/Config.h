@@ -59,6 +59,9 @@ struct UiConfig {
     int pollSeconds = 60;
     std::vector<int> rowHeights;  // px, 0 = auto
     std::vector<Button> buttons;
+    // Button labels whose ON state stops the shared-LDR dimming and holds the
+    // backlight at the panel's boot brightness (see applyBrightness()).
+    std::vector<std::string> keepBright;
 };
 
 // False on bad JSON or schema, with `err` set; `out` is then empty.

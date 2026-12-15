@@ -59,19 +59,23 @@ panel-local.** All panels subscribe to `tele/ldr/lux`; `levelForLux()` in
 `main.cpp` maps its `lux` field logarithmically to 6-80% (0 lux -> 6%,
 100,000 lux -> 80%). `cmnd/<name>/brightness {"level": n}` still forces a level
 and `-1` returns to the LDR; every change publishes to `stat/<name>/bright` with
-source `ldr`, `forced` or `boot`. The onboard LDR and camera are no longer read,
-`LightSensor.cpp` is gone, and there is no night window, `auto_dim`,
-`bright_ceil`/`bright_floor`, `keep_bright`, `tele/<name>/light`, or
-`cmnd/panels/night`. The ldr3 publishes every 60 s by default, so a fresh boot
-sits at `CONFIG_PANEL_BRIGHTNESS` (80%) until the first message.
+source `ldr`, `keep_bright`, `forced` or `boot`. The config's `keep_bright` list
+names buttons whose ON state holds the backlight at `CONFIG_PANEL_BRIGHTNESS`
+instead of following the LDR; all three live configs list `["LIGHT"]`, so the
+bedroom overhead and the office light both stop the dimming while they are on.
+The onboard LDR and camera are no longer read, `LightSensor.cpp` is gone, and
+there is no night window, `auto_dim`, `bright_ceil`/`bright_floor`,
+`tele/<name>/light`, or `cmnd/panels/night`. The ldr3 publishes every 60 s by
+default, so a fresh boot sits at `CONFIG_PANEL_BRIGHTNESS` (80%) until the first
+message.
 
 **The second page is a settings page, reachable from the glass.** The gear just
 after the device name (or holding the status bar) opens it: brightness slider,
 AUTO (LDR), CALIBRATE TOUCH and BACK. The slider forces a level via
-`cmnd/<name>/brightness`; AUTO sends `-1` to return to `tele/ldr/lux`. NIGHT and
-the local brightness logic remain gone. Calibration returns by itself after the
-fourth press; BOOT still starts it directly, which is the only way in on a panel
-whose touch is too far out to hit the gear.
+`cmnd/<name>/brightness`; AUTO sends `-1` to return to the LDR / `keep_bright`
+rules. NIGHT and the local brightness logic remain gone. Calibration returns by
+itself after the fourth press; BOOT still starts it directly, which is the only
+way in on a panel whose touch is too far out to hit the gear.
 
 **The bedroom CYD is in service as `bedroom` on `131.84.1.81`:** display, touch
 (button hit testing), shared-LDR brightness, Wi-Fi provisioning, MQTT

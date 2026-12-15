@@ -89,10 +89,13 @@ saying anything worked.
   brightness with the settings-page brightness slider restored, 2026-12-15).
 - Brightness follows the shared APDS9960 on MQTT (`tele/ldr/lux`): `levelForLux`
   maps lux logarithmically to 6-80% (0 lux -> 6%, 100,000 lux -> 80%). The board
-  LDR/camera, night window, floor/ceil/auto_dim settings, `keep_bright`,
+  LDR/camera, night window, floor/ceil/auto_dim settings,
   `tele/<name>/light`, `cmnd/<name>/night` and `cmnd/panels/night` are gone.
-  `cmnd/<name>/brightness {"level": n}` still forces a level; `-1` returns to the
-  LDR, and `stat/<name>/bright` reports source `ldr`, `forced` or `boot`.
+  The config's `keep_bright` list is back, with `["LIGHT"]` on all three panels,
+  so the room light being ON holds the backlight at `CONFIG_PANEL_BRIGHTNESS`
+  instead of dimming on the shared LDR. `cmnd/<name>/brightness {"level": n}`
+  still forces a level; `-1` returns to the LDR / `keep_bright` rules, and
+  `stat/<name>/bright` reports source `ldr`, `keep_bright`, `forced` or `boot`.
 - The ldr3 publishes every 60 s by default, so a fresh boot sits at
   `CONFIG_PANEL_BRIGHTNESS` (80%) until the first `tele/ldr/lux` message.
 - Touch is calibrated on every panel; the response is printed by `/healthz`.
@@ -103,7 +106,7 @@ saying anything worked.
 - The settings page is reachable from the glass (gear after the device name, or
   hold the status bar): brightness slider, AUTO (LDR), CALIBRATE TOUCH and BACK;
   calibration can be left by itself after the fourth press. The slider forces a
-  level and AUTO returns the panel to the shared LDR.
+  level and AUTO returns the panel to the LDR / `keep_bright` rules.
 
 ## Traps that have already cost time
 

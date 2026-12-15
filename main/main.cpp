@@ -166,8 +166,9 @@ int levelForLux(float lux) {
     return static_cast<int>(lroundf(kMinBrightness + (kMaxBrightness - kMinBrightness) * t));
 }
 
-// One place that applies the backlight: a forced MQTT level, else the last
-// tele/ldr/lux reading, else the compile-time boot level.
+// One place that applies the backlight: a forced MQTT level, a room light from
+// the config's keep_bright list, else the last tele/ldr/lux reading, else the
+// compile-time boot level.
 void applyBrightness() {
     if (!g_settings) return;
     int want;
@@ -175,6 +176,9 @@ void applyBrightness() {
     if (s_forcedLevel >= 0) {
         want = s_forcedLevel;
         source = "forced";
+    } else if (ui::keepBright()) {
+        want = CONFIG_PANEL_BRIGHTNESS;
+        source = "keep_bright";
     } else if (s_ldrLevel >= 0) {
         want = s_ldrLevel;
         source = "ldr";
@@ -557,6 +561,7 @@ extern "C" void app_main(void) {
            static_cast<unsigned>(esp_get_free_heap_size()));
   xTaskCreate(otaVerifyTask, "ota_verify", 4096, nullptr, 4, nullptr);
 
+  ui::setStateChangedHandler(applyBrightness);
   ui::init(uiCfg, &mqtt, &s_wifiUp, &s_mqttUp, "stat/" + settings.sensorName + "/TAP",
            "cmnd/" + settings.sensorName + "/");
 

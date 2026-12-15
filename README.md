@@ -122,7 +122,9 @@ The broker, the port and the optional username come from `local_settings.h` (or
 - Optional `query`, re-sent on connect and every `poll_s`, so state missed while
   offline repairs itself.
 - The shared APDS9960 on MQTT (`tele/ldr/lux`) drives the backlight, mapped
-  logarithmically to 6-80%. There is no local light sensor or night rule.
+  logarithmically to 6-80%. A button named in the config's `keep_bright` list
+  (the room's `LIGHT`) holds the backlight at `CONFIG_PANEL_BRIGHTNESS` while it
+  is ON. There is no local light sensor or night rule.
 - Daily clock, Wi-Fi/MQTT status and the IR bridge's last-seen on the status row.
 
 ## Config
@@ -152,8 +154,14 @@ mosquitto_pub -h <broker> -t cmnd/<name>/config -m '{"reset":true}'
 The panel answers on `stat/<name>/CONFIG`, restarts into the new config, and
 rejects (keeping the old one) anything invalid. Full schema in `main/Config.h`.
 
-The panel no longer has a `keep_bright` list or any brightness rules in its
-config; those were removed with the local controls.
+The config may name buttons in `keep_bright` whose ON state stops the shared LDR
+from dimming the panel:
+
+```json
+{"keep_bright": ["LIGHT"]}
+```
+
+The current bedroom, bed 2 and office configs all use `["LIGHT"]`.
 
 ## Settings
 
@@ -170,8 +178,10 @@ old brightness/night keys (`auto_dim`, `bright_ceil`, `bright_floor`,
 
 ## Brightness
 
-All panels follow the shared APDS9960 device on MQTT (`tele/ldr/lux`). The
-panel reads its `lux` field and maps it logarithmically to the backlight:
+All panels follow the shared APDS9960 device on MQTT (`tele/ldr/lux`), except
+when a `keep_bright` button is ON, which holds the backlight at
+`CONFIG_PANEL_BRIGHTNESS` (80%). The LDR `lux` field maps logarithmically to the
+backlight:
 
 ```text
 level = 6 + 74 * clamp(log10(lux + 1) / 5, 0, 1)
@@ -181,11 +191,11 @@ So 0 lux is 6% and 100,000 lux is 80%. The mapping and range are fixed in
 `main/main.cpp` (`levelForLux`). Before the first reading arrives the panel uses
 `CONFIG_PANEL_BRIGHTNESS` (80%).
 
-The chosen level and source (`ldr`, `forced` or `boot`) are published to
-`stat/<name>/bright` on every change. There is no night window, no local LDR or
-camera sampling, no `tele/<name>/light`, and no `cmnd/<name>/night` or
-`cmnd/panels/night` topic any more. The only override is the existing forced
-level:
+The chosen level and source (`ldr`, `keep_bright`, `forced` or `boot`) are
+published to `stat/<name>/bright` on every change. There is no night window, no
+local LDR or camera sampling, no `tele/<name>/light`, and no
+`cmnd/<name>/night` or `cmnd/panels/night` topic any more. The override order is
+forced level, `keep_bright`, LDR, boot default. The forced level is:
 
 ```bash
 mosquitto_pub -t cmnd/bedroom/brightness -m '{"level": 4}'
@@ -216,7 +226,8 @@ near the target, so brushing the page does not consume a corner.
 The gear after the device name opens it, and holding the status bar does too.
 It holds the **brightness slider**, **AUTO (LDR)**, **CALIBRATE TOUCH** and
 **BACK**. Dragging the slider forces that brightness over MQTT; AUTO hands the
-backlight back to `tele/ldr/lux`. A hold anywhere returns. NIGHT is gone.
+backlight back to the LDR / `keep_bright` rules. A hold anywhere returns. NIGHT
+is gone.
 
 Two layers. Each header carries the measured raw ranges for that glass
 (`kTouchRawXMin` … in `main/boards/*.h`), which is what a board runs on when it

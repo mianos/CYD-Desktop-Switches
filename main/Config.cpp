@@ -157,6 +157,24 @@ bool parse(const std::string& json, UiConfig& out, std::string& err) {
             const int secs = static_cast<int>(poll->valuedouble);
             out.pollSeconds = secs > 0 ? secs : 0;  // 0 disables periodic queries
         }
+        const cJSON* keep = cJSON_GetObjectItem(root.get(), "keep_bright");
+        if (cJSON_IsArray(keep)) {
+            const cJSON* item = nullptr;
+            cJSON_ArrayForEach(item, keep) {
+                const std::string label = scalarText(item);
+                const bool known = std::any_of(out.buttons.begin(), out.buttons.end(),
+                                               [&](const Button& b) { return b.label == label; });
+                if (label.empty() || !known) {
+                    err = "'keep_bright' names unknown button '" + label + "'";
+                    ok = false;
+                    break;
+                }
+                out.keepBright.push_back(label);
+            }
+        } else if (keep) {
+            err = "'keep_bright' must be an array of button labels";
+            ok = false;
+        }
         if (out.buttons.empty()) {
             err = "config has no buttons";
             ok = false;
