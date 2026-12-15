@@ -230,13 +230,14 @@ Calibration is reached from the settings page: gear, then CALIBRATE TOUCH, then
 four presses. It returns to the panel by itself when the fourth lands, so there
 is no exit button to find, and a failed fit says so and offers another go.
 BOOT (GPIO 0) starts the same thing directly, which is the way in if the touch is
-far enough out that the gear cannot be hit. A press only counts when it lands
+far enough out that the status bar cannot be hit. A press only counts when it lands
 near the target, so brushing the page does not consume a corner.
 
 ## Settings page
 
-The gear after the device name opens it, and holding the status bar does too.
-It holds the **brightness slider**, **AUTO (LDR)**, **CALIBRATE TOUCH** and
+Tapping anywhere in the status bar to the left of the MQTT/WIFI indicators
+opens it (the gear is a marker, not a small hit target), and holding the status
+bar does too. It holds the **brightness slider**, **AUTO (LDR)**, **CALIBRATE TOUCH** and
 **BACK**, plus a **Min brightness** slider. Dragging Brightness forces that level
 over MQTT; Min brightness sets the LDR floor and is saved in NVS. AUTO hands the
 backlight back to the LDR / `keep_bright` rules. A hold anywhere returns. NIGHT

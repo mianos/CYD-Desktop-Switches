@@ -117,10 +117,12 @@ constexpr int kStatusH = 38;
 
 // The gear in the status bar is the way into the second page from the glass.
 constexpr int kGearR = 6;
-constexpr int kGearBox = 12;  // half-width of its hit box
 // Drawn after the device name, so it sits where a finger lands easily rather
 // than against the edge; the calibration page puts it in the same place.
 int s_gearCx = 90;
+// Everything left of the MQTT/WIFI indicators opens Settings, so the title and
+// the area around the small gear are one large target.
+int s_statusTapMaxX = board::kWidth;
 
 // Reserved for the clock; auto rows share what is left.
 constexpr int kFooterH = 26;
@@ -400,6 +402,7 @@ void drawScene() {
   drawTextAt(font::small, x, statusBase, "WIFI", labelCol);
   disc(x - 7, statusBase - 4, 2, wUp ? ledOk : ledBad);
   statusLeft = x - 9;
+  s_statusTapMaxX = statusLeft;
 
   // Tracked and muted, truncated so it never reaches the gear or the dots.
   const int accentX = kGap + 4;
@@ -935,8 +938,7 @@ void run() {
     }
     wasBoot = bootDown;
 
-    const bool gearHit =
-        (x >= s_gearCx - kGearBox && x <= s_gearCx + kGearBox && y < kStatusH);
+    const bool topBarHit = y < kStatusH && x < s_statusTapMaxX;
 
     if (pressed && !wasPressed) {
       pressStart = xTaskGetTickCount();
@@ -951,7 +953,7 @@ void run() {
         }
       } else if (s_page == Page::settings) {
         settingsTap(x, y);
-      } else if (gearHit) {
+      } else if (topBarHit) {
         s_page = Page::settings;
         s_setLevel = display::currentBrightness();
       } else {

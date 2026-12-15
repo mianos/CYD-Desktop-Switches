@@ -108,8 +108,9 @@ saying anything worked.
   erase — they are the record, not a restore path.
 - The forced brightness override is RAM-only: **every reflash returns a panel to
   the shared LDR on MQTT**. Old NVS brightness/night keys are ignored.
-- The settings page is reachable from the glass (gear after the device name, or
-  hold the status bar): brightness slider, Min brightness slider, AUTO (LDR),
+- The settings page is reachable from the glass (tap the status bar left of the
+  MQTT/WIFI indicators, or hold the status bar): brightness slider, Min
+  brightness slider, AUTO (LDR),
   CALIBRATE TOUCH and BACK; calibration can be left by itself after the fourth
   press. Brightness forces a level, Min brightness sets the LDR floor, and AUTO returns
   the panel to the LDR / `keep_bright` rules.

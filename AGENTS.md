@@ -72,14 +72,15 @@ there is no night window, `auto_dim`, `bright_ceil`/`bright_floor`,
 default, so a fresh boot sits at `CONFIG_PANEL_BRIGHTNESS` (80%) until the first
 message.
 
-**The second page is a settings page, reachable from the glass.** The gear just
-after the device name (or holding the status bar) opens it: brightness slider,
+**The second page is a settings page, reachable from the glass.** Tapping
+anywhere in the status bar to the left of the MQTT/WIFI indicators (or holding
+the status bar) opens it: brightness slider,
 Min brightness slider, AUTO (LDR), CALIBRATE TOUCH and BACK. The brightness slider
 forces a level via `cmnd/<name>/brightness`; Min brightness writes `min_brightness`
 (1-80, NVS-persisted); AUTO sends `-1` to return to the LDR / `keep_bright`
 rules. NIGHT and the local sensor brightness logic remain gone. Calibration
 returns by itself after the fourth press; BOOT still starts it directly, which
-is the only way in on a panel whose touch is too far out to hit the gear.
+is the only way in on a panel whose touch is too far out to hit the status bar.
 
 **The bedroom CYD is in service as `bedroom` on `131.84.1.81`:** display, touch
 (button hit testing), shared-LDR brightness, Wi-Fi provisioning, MQTT
