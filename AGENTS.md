@@ -160,11 +160,13 @@ every time — Vendor, Mode, Power, Temp, FanSpeed and SwingH — even for "off"
 
 **The office overhead is Node-RED's, not the panel's.** The LIGHT button only
 publishes `ON`/`OFF` to `cmnd/officelight/POWER`. The `office2 light control` flow
-lights the room for presence while it is dark outside, and a press opens a
-30-minute window in which the gate publishes nothing, so neither a radar
-"cleared" nor the outdoor reading crossing the threshold can undo it. A 30 s
-tick re-runs the decision at expiry, which is what still leaves an empty room
-dark. Exported as `nodered/office-light-control.json`.
+lights the room for presence while it is dark outside. Pressing `ON` opens a
+30-minute hold in which the gate publishes nothing, so neither a radar
+"cleared" nor the outdoor reading crossing the threshold can undo it. Pressing
+`OFF` never holds: it clears any hold and immediately runs the normal
+presence+dark decision, so the light comes back on in a dark occupied room. A
+30 s tick re-runs the decision at expiry, which is what still leaves an empty
+room dark. Exported as `nodered/office-light-control.json`.
 
 The gate answers on `cmnd/officelight/Power` — lowercase P. Tasmota matches the
 command case-insensitively, but MQTT topics are case-sensitive, so the gate's

@@ -149,8 +149,9 @@ saying anything worked.
 - Aircon through the Tasmota IR bridge `irbed`; the panel publishes a bare
   `ON`/`OFF` to `nodered/aircon` and Node-RED owns the IRHVAC frame.
 - Office light: `nodered/office-light-control.json` keeps the room lit on presence
-  while it is dark, with a 30-minute manual hold when someone presses the panel.
-  The panel only publishes `cmnd/officelight/POWER`.
+  while it is dark, with a 30-minute ON hold when someone presses the panel. An
+  OFF press is not a hold; if the room is occupied and dark the next decision
+  turns it back on. The panel only publishes `cmnd/officelight/POWER`.
 - Shared LDR: `ldr3` publishes `tele/ldr/lux` (APDS9960) every 60 s; every panel
   subscribes to it for brightness.
 
