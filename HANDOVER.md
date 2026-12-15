@@ -101,8 +101,9 @@ saying anything worked.
 - The forced brightness override is RAM-only: **every reflash returns a panel to
   the shared LDR on MQTT**. Old NVS brightness/night keys are ignored.
 - The settings page is reachable from the glass (gear after the device name, or
-  hold the status bar) and now holds only CALIBRATE TOUCH and BACK; calibration
-  can be left by itself after the fourth press.
+  hold the status bar): brightness slider, AUTO (LDR), CALIBRATE TOUCH and BACK;
+  calibration can be left by itself after the fourth press. The slider forces a
+  level and AUTO returns the panel to the shared LDR.
 
 ## Traps that have already cost time
 

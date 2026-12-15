@@ -133,6 +133,7 @@ int s_bandY0 = 0, s_bandY1 = 0;
 
 MqttClient* s_mqtt = nullptr;
 std::string s_tapTopic;
+std::string s_baseTopic;  // sends the settings page's brightness commands
 std::atomic<bool>* s_wifiUp = nullptr;
 std::atomic<bool>* s_mqttUp = nullptr;
 
@@ -582,8 +583,13 @@ struct Rect {
 };
 
 Rect backRect() { return {board::kWidth - 96, 6, 84, 30}; }
+Rect trackRect() { return {24, board::kHeight * 2 / 5, board::kWidth - 48, 12}; }
+Rect autoRect() {
+  return {24, board::kHeight * 5 / 8, board::kWidth - 48, board::kHeight / 7};
+}
 Rect calRect() {
-  return {24, board::kHeight / 2 - 10, board::kWidth - 48, board::kHeight / 7};
+  return {24, board::kHeight * 5 / 8 + board::kHeight / 7 + 10,
+          board::kWidth - 48, board::kHeight / 7};
 }
 
 bool hit(int x, int y, const Rect& r) { return inBox(x, y, r.x, r.y, r.w, r.h); }
@@ -596,16 +602,64 @@ void drawButton(const Rect& r, const char* label, bool lit) {
              lit ? rgb565(0, 255, 0) : rgb565(198, 205, 228));
 }
 
+// Drive the panel through its own command topic, exactly like a remote does,
+// so the forced-level and LDR-follow rules stay in one place in main.cpp.
+void sendSelf(const char* topic, const std::string& payload) {
+  if (s_mqtt && !s_baseTopic.empty()) s_mqtt->publish(s_baseTopic + topic, payload);
+}
+
+int s_setLevel = 50;
+bool s_dragging = false;
+
+void setLevelFromX(int x) {
+  const Rect t = trackRect();
+  int level = static_cast<int>(lroundf((x - t.x) * 100.0f / static_cast<float>(t.w)));
+  level = std::clamp(level, 1, 100);
+  if (std::abs(level - s_setLevel) < 2) return;
+  s_setLevel = level;
+  char buf[24];
+  snprintf(buf, sizeof buf, "{\"level\":%d}", level);
+  sendSelf("brightness", buf);
+}
+
 void drawSettingsPage() {
   fill(rgb565(10, 11, 24));
+  const int w = board::kWidth;
   drawTextAt(font::mid, 24, 18, "Settings", rgb565(198, 205, 228));
   drawButton(backRect(), "BACK", false);
+
+  const Rect t = trackRect();
+  if (!s_dragging) s_setLevel = display::currentBrightness();
+
+  char value[8];
+  snprintf(value, sizeof value, "%d%%", s_setLevel);
+  drawTextAt(font::small, 24, t.y - 24, "Brightness", rgb565(150, 158, 186));
+  drawTextAt(font::small, w - 24 - textW(font::small, value), t.y - 24, value,
+             rgb565(198, 205, 228));
+
+  rect(t.x, t.y, t.w, t.h, rgb565(28, 30, 50));
+  const int knob = t.x + t.w * s_setLevel / 100;
+  rect(t.x, t.y, knob - t.x, t.h, rgb565(0, 150, 255));
+  disc(knob, t.y + t.h / 2, 9, rgb565(198, 205, 228));
+
+  drawButton(autoRect(), "AUTO (LDR)", false);
   drawButton(calRect(), "CALIBRATE TOUCH", false);
 }
 
 void settingsTap(int x, int y) {
   if (hit(x, y, backRect())) {
     s_page = Page::panel;
+    return;
+  }
+  const Rect t = trackRect();
+  if (y >= t.y - 18 && y <= t.y + t.h + 18 && x >= t.x - 10 && x <= t.x + t.w + 10) {
+    s_dragging = true;
+    setLevelFromX(x);
+    return;
+  }
+  if (hit(x, y, autoRect())) {
+    // -1 hands the backlight back to tele/ldr/lux.
+    sendSelf("brightness", "{\"level\":-1}");
     return;
   }
   if (hit(x, y, calRect())) {
@@ -758,8 +812,10 @@ void registerStateHandlers() {
 }  // namespace
 
 void init(const cfg::UiConfig& config, MqttClient* mqtt,
-          std::atomic<bool>* wifiUp, std::atomic<bool>* mqttUp, std::string tapTopic) {
+          std::atomic<bool>* wifiUp, std::atomic<bool>* mqttUp, std::string tapTopic,
+          std::string baseTopic) {
   s_tapTopic = std::move(tapTopic);
+  s_baseTopic = std::move(baseTopic);
   s_cfg = config;
   s_mqtt = mqtt;
   s_wifiUp = wifiUp;
@@ -839,12 +895,19 @@ void run() {
         settingsTap(x, y);
       } else if (gearHit) {
         s_page = Page::settings;
+        s_setLevel = display::currentBrightness();
       } else {
         ESP_LOGI(TAG, "tap raw=(%u,%u) -> screen=(%d,%d) s=%u", rawX, rawY, x, y,
                  static_cast<unsigned>(strength));
         handleTap(x, y);
       }
     }
+    if (pressed && s_dragging && s_page == Page::settings) {
+      setLevelFromX(x);
+      dirty = true;
+    }
+    if (!pressed) s_dragging = false;
+
     // A finished calibration leaves by itself, so the page needs no exit.
     if (s_page == Page::calibration && s_calState != CalState::active &&
         s_calReturnAt != 0 &&

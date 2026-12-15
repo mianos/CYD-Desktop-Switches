@@ -65,11 +65,12 @@ source `ldr`, `forced` or `boot`. The onboard LDR and camera are no longer read,
 sits at `CONFIG_PANEL_BRIGHTNESS` (80%) until the first message.
 
 **The second page is a settings page, reachable from the glass.** The gear just
-after the device name (or holding the status bar) opens it: CALIBRATE TOUCH and
-BACK only. The brightness slider, NIGHT and AUTO controls were removed with the
-local brightness logic. Calibration returns by itself after the fourth press;
-BOOT still starts it directly, which is the only way in on a panel whose touch
-is too far out to hit the gear.
+after the device name (or holding the status bar) opens it: brightness slider,
+AUTO (LDR), CALIBRATE TOUCH and BACK. The slider forces a level via
+`cmnd/<name>/brightness`; AUTO sends `-1` to return to `tele/ldr/lux`. NIGHT and
+the local brightness logic remain gone. Calibration returns by itself after the
+fourth press; BOOT still starts it directly, which is the only way in on a panel
+whose touch is too far out to hit the gear.
 
 **The bedroom CYD is in service as `bedroom` on `131.84.1.81`:** display, touch
 (button hit testing), shared-LDR brightness, Wi-Fi provisioning, MQTT

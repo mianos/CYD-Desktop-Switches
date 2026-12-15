@@ -214,8 +214,9 @@ near the target, so brushing the page does not consume a corner.
 ## Settings page
 
 The gear after the device name opens it, and holding the status bar does too.
-It now holds only **CALIBRATE TOUCH** and **BACK**; the brightness slider,
-NIGHT and AUTO controls are gone. A hold anywhere returns.
+It holds the **brightness slider**, **AUTO (LDR)**, **CALIBRATE TOUCH** and
+**BACK**. Dragging the slider forces that brightness over MQTT; AUTO hands the
+backlight back to `tele/ldr/lux`. A hold anywhere returns. NIGHT is gone.
 
 Two layers. Each header carries the measured raw ranges for that glass
 (`kTouchRawXMin` … in `main/boards/*.h`), which is what a board runs on when it
