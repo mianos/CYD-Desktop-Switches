@@ -52,6 +52,12 @@ bool s_touchReady = false;
 spi_device_handle_t s_touchSpi = nullptr;
 #else
 esp_lcd_touch_handle_t s_touch = nullptr;
+#if !BOARD_TOUCH_I2C_GT911
+// The Espressif CST816S driver discards the event bits in the coordinate
+// high bytes: release/none frames and the all-0xFF idle frame are reported
+// as touches. Read the six register bytes here and gate on the event.
+esp_lcd_panel_io_handle_t s_cstIo = nullptr;
+#endif
 #endif
 
 // Signalled from the SPI ISR when a queued colour transfer has finished.
@@ -281,9 +287,13 @@ void initTouch() {
     s_touch = nullptr;
     return;
   }
+#if !BOARD_TOUCH_I2C_GT911
+  s_cstIo = tp_io;
+#endif
   s_touchReady = true;
 }
 
+#if BOARD_TOUCH_I2C_GT911
 std::optional<Touch> readTouchImpl() {
   if (!s_touch) return std::nullopt;
   if (esp_lcd_touch_read_data(s_touch) != ESP_OK) return std::nullopt;
@@ -293,6 +303,26 @@ std::optional<Touch> readTouchImpl() {
     return std::nullopt;
   return Touch{point.x, point.y, point.strength};
 }
+#else
+std::optional<Touch> readTouchImpl() {
+  if (!s_cstIo) return std::nullopt;
+  // 0x01 gesture, 0x02 finger count, 0x03-0x06 coordinates. Bits 7:6 of the
+  // coordinate-high byte are the event: 0 press down, 1 lift up, 2 contact,
+  // 3 none. Only down/contact is a touch in progress.
+  uint8_t b[6] = {};
+  if (esp_lcd_panel_io_rx_param(s_cstIo, 0x01, b, sizeof b) != ESP_OK)
+    return std::nullopt;
+  const uint8_t fingers = b[1];
+  const uint8_t event = b[2] >> 6;
+  const uint16_t x = (static_cast<uint16_t>(b[2] & 0x0F) << 8) | b[3];
+  const uint16_t y = (static_cast<uint16_t>(b[4] & 0x0F) << 8) | b[5];
+  if (fingers == 0 || (event != 0 && event != 2)) return std::nullopt;
+  // An idle/standby frame can be all 0xFF. This panel reports about 0..320,
+  // so 0xFFF (and anything far outside the physical range) is not a touch.
+  if (x == 0x0FFF || y == 0x0FFF || x > 600 || y > 600) return std::nullopt;
+  return Touch{x, y, 0};
+}
+#endif
 
 #endif  // touch flavour
 

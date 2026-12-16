@@ -343,7 +343,7 @@ esp_err_t onState(MqttClient*, const std::string& topic, const JsonWrapper& doc,
 }
 
 // Publishes the config's payload; a toggle sends on/off from its last known state.
-void handleTap(int x, int y) {
+void handleTap(int x, int y, int pressMs) {
   for (size_t i = 0; i < s_cfg.buttons.size(); i++) {
     auto& b = s_cfg.buttons[i];
     if (!inBox(x, y, b.x, b.y, b.w, b.h)) continue;
@@ -359,6 +359,7 @@ void handleTap(int x, int y) {
       mark.AddItem("label", b.label);
       mark.AddItem("x", x);
       mark.AddItem("y", y);
+      mark.AddItem("ms", pressMs);
       s_mqtt->publish(s_tapTopic, mark.ToString());
     }
     if (s_mqtt) s_mqtt->publish(b.topic, payload);
@@ -917,6 +918,8 @@ void run() {
   bool longDone = true;
   bool wasPressed = false;
   bool tapDone = false;      // the current press has already been accepted
+  bool pressStable = true;   // has the press stayed on one spot?
+  int pressX = 0, pressY = 0;
   bool wasBoot = false;
   bool wasWifi = false, wasMqtt = false;
   long lastMinute = -1;  // footer clock, -1 = not synced yet
@@ -950,13 +953,25 @@ void run() {
       pressStart = xTaskGetTickCount();
       longDone = false;
       tapDone = false;
+      pressX = x;
+      pressY = y;
+      pressStable = true;
       dirty = true;
+    }
+    // A noisy CST816D can read points at several places in one burst. On the
+    // panel page a real button press holds its position; a moving point is
+    // not a tap. (Settings sliders are dragged, so their tracking is left as
+    // before.)
+    if (pressed && !tapDone && s_page == Page::panel &&
+        (std::abs(x - pressX) > 16 || std::abs(y - pressY) > 16)) {
+      pressStable = false;
     }
     // The CST816D on the office panel occasionally reports a one-frame touch;
     // that was enough to toggle the desk lamp and the blinds with no finger on
     // the screen. A tap is only accepted once the touch has stayed down for
     // kTapDebounce (a real tap is far longer than that).
-    if (pressed && !tapDone && (xTaskGetTickCount() - pressStart) >= kTapDebounce) {
+    if (pressed && !tapDone && (xTaskGetTickCount() - pressStart) >= kTapDebounce &&
+        (s_page != Page::panel || pressStable)) {
       tapDone = true;
       if (s_page == Page::calibration) {
         if (s_calState == CalState::active) {
@@ -973,8 +988,20 @@ void run() {
       } else {
         ESP_LOGI(TAG, "tap raw=(%u,%u) -> screen=(%d,%d) s=%u", rawX, rawY, x, y,
                  static_cast<unsigned>(strength));
-        handleTap(x, y);
+        const int pressMs = static_cast<int>((xTaskGetTickCount() - pressStart) * portTICK_PERIOD_MS);
+        handleTap(x, y, pressMs);
       }
+    }
+    // The press ended before it was accepted: record it, so a phantom touch
+    // that is too short to act on is still visible after the fact.
+    if (!pressed && wasPressed && !tapDone && s_page == Page::panel &&
+        s_mqtt && !s_tapTopic.empty()) {
+      JsonWrapper mark;
+      mark.AddItem("ev", std::string("reject"));
+      mark.AddItem("x", pressX);
+      mark.AddItem("y", pressY);
+      mark.AddItem("ms", static_cast<int>((xTaskGetTickCount() - pressStart) * portTICK_PERIOD_MS));
+      s_mqtt->publish(s_tapTopic, mark.ToString());
     }
     if (pressed && s_dragging && s_page == Page::settings) {
       setLevelFromX(x);
