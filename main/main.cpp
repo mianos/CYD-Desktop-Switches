@@ -396,7 +396,7 @@ bool loadStoredWifiCreds(wifi_config_t& cfg) {
 
   uint32_t ssidLen = 0;
   memcpy(&ssidLen, ssid, sizeof ssidLen);  // 36-byte blob: u32 length + 32-byte SSID
-  if (ssidLen == 0 || ssidLen > 32) return false;
+  if (ssidLen == 0 || ssidLen >= sizeof cfg.sta.ssid) return false;
   // 65-byte blob holding a NUL-terminated password (no length prefix).
   const size_t pswdLen = havePswd ? strnlen(reinterpret_cast<char*>(pswd), 64) : 0;
 
@@ -453,7 +453,7 @@ void serialProvisionTask(void*) {
 // wifimanager keys "provisioned" on a record ESP-Touch never writes, so restore
 // the credentials captured at boot instead of waiting for an IP.
 void wifiBootstrapTask(void*) {
-  ESP_LOGI(TAG, "stored SSID: %s", g_haveCreds.load() ? reinterpret_cast<char*>(g_creds.sta.ssid) : "(none)");
+  ESP_LOGI(TAG, "stored SSID: %.32s", g_haveCreds.load() ? reinterpret_cast<char*>(g_creds.sta.ssid) : "(none)");
 
   bool applied = false;
   bool stopped = false;
@@ -477,13 +477,13 @@ void wifiBootstrapTask(void*) {
       esp_smartconfig_stop();  // errors until smartConfigTask has started it
       applied = esp_wifi_set_config(WIFI_IF_STA, &g_creds) == ESP_OK;
       if (applied)
-        ESP_LOGI(TAG, "restored stored credentials for '%s'", reinterpret_cast<char*>(g_creds.sta.ssid));
+        ESP_LOGI(TAG, "restored stored credentials for '%.32s'", reinterpret_cast<char*>(g_creds.sta.ssid));
     }
 
     // Connecting while associated restarts DHCP and the board never gets an IP.
     wifi_ap_record_t ap = {};
     if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) {
-      if (attempts++ % 5 == 0) ESP_LOGI(TAG, "no IP; reconnecting to '%s'", reinterpret_cast<char*>(g_creds.sta.ssid));
+      if (attempts++ % 5 == 0) ESP_LOGI(TAG, "no IP; reconnecting to '%.32s'", reinterpret_cast<char*>(g_creds.sta.ssid));
       esp_wifi_connect();
     }
     vTaskDelay(pdMS_TO_TICKS(2000));
