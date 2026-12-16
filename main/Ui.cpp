@@ -39,6 +39,9 @@ constexpr int kRawXMin = board::kTouchRawXMin, kRawXMax = board::kTouchRawXMax;
 constexpr int kRawYMin = board::kTouchRawYMin, kRawYMax = board::kTouchRawYMax;
 
 constexpr TickType_t kFrameMs = pdMS_TO_TICKS(20);
+// A CST816D ghost touch is a frame or two; a real tap is far longer. A tap is
+// accepted only once the touch has been down this many ticks.
+constexpr TickType_t kTapDebounce = pdMS_TO_TICKS(60);
 
 // Maps [inMin, inMax] onto [0, outMax], clamped; inMax below inMin reverses it.
 int mapAxis(int v, int inMin, int inMax, int outMax) {
@@ -354,6 +357,8 @@ void handleTap(int x, int y) {
       mark.AddItem("ev", std::string("tap"));
       mark.AddItem("t", static_cast<int>(nowMs() & 0x7fffffff));
       mark.AddItem("label", b.label);
+      mark.AddItem("x", x);
+      mark.AddItem("y", y);
       s_mqtt->publish(s_tapTopic, mark.ToString());
     }
     if (s_mqtt) s_mqtt->publish(b.topic, payload);
@@ -911,6 +916,7 @@ void run() {
   TickType_t pressStart = 0;
   bool longDone = true;
   bool wasPressed = false;
+  bool tapDone = false;      // the current press has already been accepted
   bool wasBoot = false;
   bool wasWifi = false, wasMqtt = false;
   long lastMinute = -1;  // footer clock, -1 = not synced yet
@@ -943,7 +949,15 @@ void run() {
     if (pressed && !wasPressed) {
       pressStart = xTaskGetTickCount();
       longDone = false;
+      tapDone = false;
       dirty = true;
+    }
+    // The CST816D on the office panel occasionally reports a one-frame touch;
+    // that was enough to toggle the desk lamp and the blinds with no finger on
+    // the screen. A tap is only accepted once the touch has stayed down for
+    // kTapDebounce (a real tap is far longer than that).
+    if (pressed && !tapDone && (xTaskGetTickCount() - pressStart) >= kTapDebounce) {
+      tapDone = true;
       if (s_page == Page::calibration) {
         if (s_calState == CalState::active) {
           calibrationPress(rawX, rawY);
