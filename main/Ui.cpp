@@ -378,6 +378,10 @@ void handleTap(int x, int y, int pressMs) {
       s_flashIdx = static_cast<int>(i);
       s_flashUntil = xTaskGetTickCount() + kFlashMs;
     }
+    // Redraw with the local state now: otherwise the green ON fill only
+    // appears when the plug/light reports its state back, a couple of seconds
+    // later. The real state message still corrects this if the command fails.
+    s_stateDirty = true;
     return;
   }
 }
