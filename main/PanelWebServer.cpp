@@ -14,6 +14,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "Display.h"
 #include "Ui.h"
 
 namespace {
@@ -85,6 +86,20 @@ void PanelWebServer::populate_healthz_fields(WebContext*, JsonWrapper& json) {
     json.AddItem("config_topic", "cmnd/" + m_sensor + "/config");
     json.AddItem("buttons", m_buttons);
     json.AddItem("min_brightness", ui::minimumBrightness());
+    const auto fs = display::stats();
+    json.AddItem("last_render_ms", ui::lastRenderMs());
+    json.AddItem("render_count", ui::renderCount());
+    json.AddItem("flush_count", static_cast<int>(fs.count));
+    json.AddItem("flush_timeouts", static_cast<int>(fs.timeouts));
+    json.AddItem("flush_max_ms", static_cast<int>(fs.maxUs / 1000));
+    const auto ts = display::touchStats();
+    json.AddItem("touch_reads", static_cast<int>(ts.reads));
+    json.AddItem("touch_read_errors", static_cast<int>(ts.errors));
+    json.AddItem("touch_read_max_ms", static_cast<int>(ts.maxUs / 1000));
+    json.AddItem("taps_accepted", ui::tapsAccepted());
+    json.AddItem("taps_rejected", ui::tapsRejected());
+    json.AddItem("last_press_move", ui::lastPressMove());
+    json.AddItem("last_press_samples", ui::lastPressSamples());
     // NVS holds the only copy of a fitted map, so it is reported for backup.
     ui::TouchMap cal{};
     const bool fitted = ui::calibration(cal);

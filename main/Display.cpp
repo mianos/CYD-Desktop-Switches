@@ -1,5 +1,7 @@
 #include "Display.h"
 
+#include "esp_timer.h"
+
 #include <cmath>
 
 #include "Board.h"
@@ -47,6 +49,9 @@ constexpr uint32_t kLedMax = 255;
 esp_lcd_panel_handle_t s_panel = nullptr;
 SemaphoreHandle_t s_colorDone = nullptr;
 bool s_touchReady = false;
+uint32_t s_flushCount = 0, s_flushTimeouts = 0, s_flushMaxUs = 0;
+uint64_t s_flushTotalUs = 0;
+uint32_t s_touchReads = 0, s_touchErrors = 0, s_touchMaxUs = 0;
 
 #if BOARD_TOUCH_XPT2046
 spi_device_handle_t s_touchSpi = nullptr;
@@ -262,6 +267,9 @@ void initTouch() {
   tp_io_cfg.dc_bit_offset = 0;
   tp_io_cfg.lcd_cmd_bits = 8;
   tp_io_cfg.lcd_param_bits = 8;
+  // The CST816D can stretch SCL / NACK while its bus recovers. 0 means wait
+  // forever, which made the UI loop miss taps for seconds at a time.
+  tp_io_cfg.transaction_timeout_ms = 20;
   if (esp_lcd_new_panel_io_i2c(busHandle, &tp_io_cfg, &tp_io) != ESP_OK) {
     ESP_LOGW(TAG, "touch IO init failed; touch disabled");
     return;
@@ -310,8 +318,10 @@ std::optional<Touch> readTouchImpl() {
   // coordinate-high byte are the event: 0 press down, 1 lift up, 2 contact,
   // 3 none. Only down/contact is a touch in progress.
   uint8_t b[6] = {};
-  if (esp_lcd_panel_io_rx_param(s_cstIo, 0x01, b, sizeof b) != ESP_OK)
+  if (esp_lcd_panel_io_rx_param(s_cstIo, 0x01, b, sizeof b) != ESP_OK) {
+    s_touchErrors++;
     return std::nullopt;
+  }
   const uint8_t fingers = b[1];
   const uint8_t event = b[2] >> 6;
   const uint16_t x = (static_cast<uint16_t>(b[2] & 0x0F) << 8) | b[3];
@@ -331,7 +341,12 @@ std::optional<Touch> readTouchImpl();
 }  // namespace
 
 std::optional<Touch> readTouch() {
-  return readTouchImpl();
+  const int64_t startUs = esp_timer_get_time();
+  auto touch = readTouchImpl();
+  const uint32_t elapsedUs = static_cast<uint32_t>(esp_timer_get_time() - startUs);
+  s_touchReads++;
+  if (elapsedUs > s_touchMaxUs) s_touchMaxUs = elapsedUs;
+  return touch;
 }
 
 void init() {
@@ -395,8 +410,22 @@ void flush(int y0, int y1, uint16_t* fb) {
     fb[i] = static_cast<uint16_t>((fb[i] >> 8) | (fb[i] << 8));
   // draw_bitmap is async; wait for the ISR before the buffer is reused.
   xSemaphoreTake(s_colorDone, 0);
+  const int64_t startUs = esp_timer_get_time();
   esp_lcd_panel_draw_bitmap(s_panel, 0, y0, board::kWidth, y1, fb);
-  xSemaphoreTake(s_colorDone, pdMS_TO_TICKS(200));
+  const bool done = xSemaphoreTake(s_colorDone, pdMS_TO_TICKS(200)) == pdTRUE;
+  const uint32_t elapsedUs = static_cast<uint32_t>(esp_timer_get_time() - startUs);
+  s_flushCount++;
+  s_flushTotalUs += elapsedUs;
+  if (elapsedUs > s_flushMaxUs) s_flushMaxUs = elapsedUs;
+  if (!done) s_flushTimeouts++;
+}
+
+TouchStats touchStats() {
+  return {s_touchReads, s_touchErrors, s_touchMaxUs};
+}
+
+FlushStats stats() {
+  return {s_flushCount, s_flushTimeouts, s_flushMaxUs, s_flushTotalUs};
 }
 
 }  // namespace display

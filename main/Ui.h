@@ -31,6 +31,14 @@ bool keepBright();
 // Renders, then runs the touch/MQTT loop. Never returns.
 void run();
 
+// Last render wall time, for /healthz while diagnosing latency.
+int lastRenderMs();
+int renderCount();
+int tapsAccepted();
+int tapsRejected();
+int lastPressMove();
+int lastPressSamples();
+
 // False when the board header's measured ranges are still mapping the glass.
 bool calibration(TouchMap& out);
 

@@ -39,9 +39,11 @@ constexpr int kRawXMin = board::kTouchRawXMin, kRawXMax = board::kTouchRawXMax;
 constexpr int kRawYMin = board::kTouchRawYMin, kRawYMax = board::kTouchRawYMax;
 
 constexpr TickType_t kFrameMs = pdMS_TO_TICKS(20);
-// A CST816D ghost touch is a frame or two; a real tap is far longer. A tap is
-// accepted only once the touch has been down this many ticks.
-constexpr TickType_t kTapDebounce = pdMS_TO_TICKS(60);
+// A CST816D ghost touch is a frame or two (20-40 ms at the 20 ms loop); a
+// real tap is ~60-150 ms. 60 ms here rejected normal 60 ms taps because the
+// loop only samples every 20 ms. 30 ms rejects a one-frame ghost and still
+// accepts a quick tap at the first sample after it settles.
+constexpr TickType_t kTapDebounce = pdMS_TO_TICKS(30);
 
 // Maps [inMin, inMax] onto [0, outMax], clamped; inMax below inMin reverses it.
 int mapAxis(int v, int inMin, int inMax, int outMax) {
@@ -151,6 +153,10 @@ std::vector<const font::Face*> s_rowFace;
 
 // Set by the MQTT task when a button's state changed.
 std::atomic<bool> s_stateDirty{false};
+uint32_t s_lastRenderMs = 0;
+uint32_t s_renderCount = 0;
+uint32_t s_tapsAccepted = 0, s_tapsRejected = 0;
+uint32_t s_lastPressMove = 0, s_lastPressSamples = 0;
 
 // Momentary buttons have no state, so a press flashes the box instead.
 int s_flashIdx = -1;
@@ -923,6 +929,8 @@ void run() {
   bool wasPressed = false;
   bool tapDone = false;      // the current press has already been accepted
   bool pressStable = true;   // has the press stayed on one spot?
+  uint32_t pressSamples = 0;
+  uint32_t pressMaxMove = 0;
   int pressX = 0, pressY = 0;
   bool wasBoot = false;
   bool wasWifi = false, wasMqtt = false;
@@ -960,15 +968,23 @@ void run() {
       pressX = x;
       pressY = y;
       pressStable = true;
-      dirty = true;
+      pressSamples = 0;
+      pressMaxMove = 0;
+      // Do not repaint on press-down: a full scene is ~140 ms, and starting
+      // it before the debounce made the loop miss short taps entirely
+      // (the release arrived while it was drawing, so the tap was rejected).
+      // The accepted tap paints the flash/state immediately after publishing.
     }
     // A noisy CST816D can read points at several places in one burst. On the
     // panel page a real button press holds its position; a moving point is
     // not a tap. (Settings sliders are dragged, so their tracking is left as
     // before.)
-    if (pressed && !tapDone && s_page == Page::panel &&
-        (std::abs(x - pressX) > 16 || std::abs(y - pressY) > 16)) {
-      pressStable = false;
+    if (pressed && !tapDone && s_page == Page::panel) {
+      pressSamples++;
+      const int dx = std::abs(x - pressX), dy = std::abs(y - pressY);
+      const uint32_t move = static_cast<uint32_t>(dx + dy);
+      if (move > pressMaxMove) pressMaxMove = move;
+      if (dx > 16 || dy > 16) pressStable = false;
     }
     // The CST816D on the office panel occasionally reports a one-frame touch;
     // that was enough to toggle the desk lamp and the blinds with no finger on
@@ -977,6 +993,9 @@ void run() {
     if (pressed && !tapDone && (xTaskGetTickCount() - pressStart) >= kTapDebounce &&
         (s_page != Page::panel || pressStable)) {
       tapDone = true;
+      s_tapsAccepted++;
+      s_lastPressMove = pressMaxMove;
+      s_lastPressSamples = pressSamples;
       if (s_page == Page::calibration) {
         if (s_calState == CalState::active) {
           calibrationPress(rawX, rawY);
@@ -1005,6 +1024,12 @@ void run() {
       mark.AddItem("x", pressX);
       mark.AddItem("y", pressY);
       mark.AddItem("ms", static_cast<int>((xTaskGetTickCount() - pressStart) * portTICK_PERIOD_MS));
+      mark.AddItem("stable", pressStable);
+      mark.AddItem("move", static_cast<int>(pressMaxMove));
+      mark.AddItem("samples", static_cast<int>(pressSamples));
+      s_tapsRejected++;
+      s_lastPressMove = pressMaxMove;
+      s_lastPressSamples = pressSamples;
       s_mqtt->publish(s_tapTopic, mark.ToString());
     }
     if (pressed && s_dragging && s_page == Page::settings) {
@@ -1087,6 +1112,7 @@ void run() {
 
     // No periodic redraw: only when something changed.
     if (dirty) {
+      const int64_t renderStartUs = esp_timer_get_time();
       if (s_page == Page::settings) {
         renderSettings();
       } else if (s_page == Page::calibration) {
@@ -1094,6 +1120,8 @@ void run() {
       } else {
         render();
       }
+      s_lastRenderMs = static_cast<uint32_t>((esp_timer_get_time() - renderStartUs) / 1000);
+      s_renderCount++;
       dirty = false;
     }
 
@@ -1107,5 +1135,12 @@ bool calibration(TouchMap& out) {
   out = {s_cal.a, s_cal.b, s_cal.c, s_cal.d, s_cal.e, s_cal.f};
   return true;
 }
+
+int lastRenderMs() { return static_cast<int>(s_lastRenderMs); }
+int renderCount() { return static_cast<int>(s_renderCount); }
+int tapsAccepted() { return static_cast<int>(s_tapsAccepted); }
+int tapsRejected() { return static_cast<int>(s_tapsRejected); }
+int lastPressMove() { return static_cast<int>(s_lastPressMove); }
+int lastPressSamples() { return static_cast<int>(s_lastPressSamples); }
 
 }  // namespace ui
