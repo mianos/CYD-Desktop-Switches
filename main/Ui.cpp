@@ -406,9 +406,9 @@ void drawNightClock() {
     strftime(date, sizeof date, "%a %d %b", &stamp);
   }
 
-  const uint16_t ink = rgb565(176, 166, 148);  // warm, low-blue
-  const uint16_t dim = rgb565(98, 93, 84);
-  const uint16_t room = rgb565(76, 72, 65);
+  const uint16_t ink = rgb565(210, 200, 180);  // warm, low-blue, readable at night
+  const uint16_t dim = rgb565(140, 132, 118);
+  const uint16_t room = rgb565(110, 105, 94);
   if (!s_cfg.title.empty()) {
     drawTextAt(font::small, 14, 30, s_cfg.title.c_str(), room);
   }
