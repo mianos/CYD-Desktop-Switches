@@ -297,6 +297,15 @@ void initTouch() {
   }
 #if !BOARD_TOUCH_I2C_GT911
   s_cstIo = tp_io;
+  // CST816S/D defaults to auto-sleep after ~2 s. In standby it stops answering
+  // I2C polling until touched, which is the wrong mode for a polled panel and
+  // makes the first tap after idle unreliable. Keep it in dynamic mode.
+  const uint8_t disableSleep = 0x01;
+  const esp_err_t sleepErr =
+      esp_lcd_panel_io_tx_param(s_cstIo, 0xFE, &disableSleep, 1);
+  if (sleepErr != ESP_OK) {
+    ESP_LOGW(TAG, "CST816D auto-sleep disable failed: %s", esp_err_to_name(sleepErr));
+  }
 #endif
   s_touchReady = true;
 }

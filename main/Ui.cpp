@@ -928,7 +928,6 @@ void run() {
   bool longDone = true;
   bool wasPressed = false;
   bool tapDone = false;      // the current press has already been accepted
-  bool pressStable = true;   // has the press stayed on one spot?
   uint32_t pressSamples = 0;
   uint32_t pressMaxMove = 0;
   int pressX = 0, pressY = 0;
@@ -967,7 +966,6 @@ void run() {
       tapDone = false;
       pressX = x;
       pressY = y;
-      pressStable = true;
       pressSamples = 0;
       pressMaxMove = 0;
       // Do not repaint on press-down: a full scene is ~140 ms, and starting
@@ -975,23 +973,14 @@ void run() {
       // (the release arrived while it was drawing, so the tap was rejected).
       // The accepted tap paints the flash/state immediately after publishing.
     }
-    // A noisy CST816D can read points at several places in one burst. On the
-    // panel page a real button press holds its position; a moving point is
-    // not a tap. (Settings sliders are dragged, so their tracking is left as
-    // before.)
     if (pressed && !tapDone && s_page == Page::panel) {
       pressSamples++;
-      const int dx = std::abs(x - pressX), dy = std::abs(y - pressY);
-      const uint32_t move = static_cast<uint32_t>(dx + dy);
-      if (move > pressMaxMove) pressMaxMove = move;
-      if (dx > 16 || dy > 16) pressStable = false;
     }
     // The CST816D on the office panel occasionally reports a one-frame touch;
     // that was enough to toggle the desk lamp and the blinds with no finger on
     // the screen. A tap is only accepted once the touch has stayed down for
     // kTapDebounce (a real tap is far longer than that).
-    if (pressed && !tapDone && (xTaskGetTickCount() - pressStart) >= kTapDebounce &&
-        (s_page != Page::panel || pressStable)) {
+    if (pressed && !tapDone && (xTaskGetTickCount() - pressStart) >= kTapDebounce) {
       tapDone = true;
       s_tapsAccepted++;
       s_lastPressMove = pressMaxMove;
@@ -1024,9 +1013,6 @@ void run() {
       mark.AddItem("x", pressX);
       mark.AddItem("y", pressY);
       mark.AddItem("ms", static_cast<int>((xTaskGetTickCount() - pressStart) * portTICK_PERIOD_MS));
-      mark.AddItem("stable", pressStable);
-      mark.AddItem("move", static_cast<int>(pressMaxMove));
-      mark.AddItem("samples", static_cast<int>(pressSamples));
       s_tapsRejected++;
       s_lastPressMove = pressMaxMove;
       s_lastPressSamples = pressSamples;
