@@ -18,25 +18,30 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 OUT = os.path.join(ROOT, 'main', 'font_gen.h')
-TTF = os.path.join(ROOT, 'tools', 'fonts', 'Inter.ttf')
+FONT_DIR = os.path.join(ROOT, 'tools', 'fonts')
+INTER = 'Inter.ttf'
+BARLOW_CONDENSED = 'BarlowCondensed-Bold.ttf'
 
 FIRST, LAST = 0x20, 0x7E
 PAD = 8  # room for negative left bearings (j, italic-ish glyphs)
 
-# name, pixel size, optical size, weight. Three sizes let the UI pick the
-# largest one that fits a row: 22 px cap height 16, 18 px cap 13, 15 px cap 11.
+# name, pixel size, optical size, weight, font file. `clock` is the night-clock
+# face (Barlow Condensed Bold, OFL); the three UI sizes are Inter.
 FACES = (
-    ('clock', 112, 112, 750),
-    ('big', 22, 22, 600),
-    ('mid', 18, 18, 600),
-    ('small', 15, 14, 600),
+    ('clock', 150, 150, 700, BARLOW_CONDENSED),
+    ('big', 22, 22, 600, INTER),
+    ('mid', 18, 18, 600, INTER),
+    ('small', 15, 14, 600, INTER),
 )
 
 
-def build_face(px, opsz, wght):
+def build_face(px, opsz, wght, font_file):
     """Rasterises 0x20-0x7E and returns (bits, glyphs, lineHeight, ascent)."""
-    fnt = ImageFont.truetype(TTF, px)
-    fnt.set_variation_by_axes([opsz, wght])
+    fnt = ImageFont.truetype(os.path.join(FONT_DIR, font_file), px)
+    try:
+        fnt.set_variation_by_axes([opsz, wght])
+    except OSError:
+        pass  # static face (Barlow Condensed Bold)
     ascent, descent = fnt.getmetrics()
 
     bits = bytearray()
@@ -90,8 +95,8 @@ def main():
     ]
 
     meta = []
-    for name, px, opsz, wght in FACES:
-        bits, glyphs, line_h, ascent = build_face(px, opsz, wght)
+    for name, px, opsz, wght, font_file in FACES:
+        bits, glyphs, line_h, ascent = build_face(px, opsz, wght, font_file)
         out += emit_array('kBits_%s' % name, bits)
         out.append('')
         out.append('static const Glyph kGlyphs_%s[%d] = {' % (name, len(glyphs)))

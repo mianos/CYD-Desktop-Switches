@@ -168,6 +168,9 @@ lamp (the office's `DESK` button) does not hold the backlight on.
 
 ## Night clock
 
+The clock face is Barlow Condensed Bold (OFL, `tools/fonts/`) at 150 px, with
+Inter for the small date; the generated 4bpp face is anti-aliased.
+
 A panel can show a full-screen dim clock when it is idle at night. It is data, so
 it is off unless a panel's config includes a `night_clock` object:
 
