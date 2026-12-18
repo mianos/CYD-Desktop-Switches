@@ -493,11 +493,18 @@ void wifiBootstrapTask(void*) {
     }
 
     if (!applied) {
-      // Stop ESP-Touch and re-apply the credentials captured at boot.
+      // Stop ESP-Touch and apply the boot-time credentials once. While the
+      // STA is already associating the driver rejects set_config; retrying it
+      // every two seconds reset the connection and prevented DHCP. One
+      // attempt is enough: WiFiManager and serial provisioning already have
+      // the same pair in the driver.
       esp_smartconfig_stop();  // errors until smartConfigTask has started it
-      applied = esp_wifi_set_config(WIFI_IF_STA, &g_creds) == ESP_OK;
-      if (applied)
+      const esp_err_t setErr = esp_wifi_set_config(WIFI_IF_STA, &g_creds);
+      applied = true;
+      if (setErr == ESP_OK)
         ESP_LOGI(TAG, "restored stored credentials for '%.32s'", reinterpret_cast<char*>(g_creds.sta.ssid));
+      else
+        ESP_LOGI(TAG, "stored credentials already in use for '%.32s'", reinterpret_cast<char*>(g_creds.sta.ssid));
     }
 
     // Connecting while associated restarts DHCP and the board never gets an IP.
