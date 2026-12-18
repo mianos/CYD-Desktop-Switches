@@ -20,15 +20,15 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 OUT = os.path.join(ROOT, 'main', 'font_gen.h')
 FONT_DIR = os.path.join(ROOT, 'tools', 'fonts')
 INTER = 'Inter.ttf'
-BARLOW_CONDENSED = 'BarlowCondensed-Bold.ttf'
+BEBAS_NEUE = 'BebasNeue-Regular.ttf'
 
 FIRST, LAST = 0x20, 0x7E
 PAD = 8  # room for negative left bearings (j, italic-ish glyphs)
 
 # name, pixel size, optical size, weight, font file. `clock` is the night-clock
-# face (Barlow Condensed Bold, OFL); the three UI sizes are Inter.
+# face (Bebas Neue, OFL); the three UI sizes are Inter.
 FACES = (
-    ('clock', 150, 150, 700, BARLOW_CONDENSED),
+    ('clock', 174, 174, 700, BEBAS_NEUE),
     ('big', 22, 22, 600, INTER),
     ('mid', 18, 18, 600, INTER),
     ('small', 15, 14, 600, INTER),

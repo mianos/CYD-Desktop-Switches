@@ -395,7 +395,7 @@ void handleTap(int x, int y, int pressMs) {
 }
 
 void drawNightClock() {
-  fill(rgb565(5, 6, 8));  // near-black, not pure OLED black
+  fill(rgb565(5, 4, 3));  // near-black warm, not pure OLED black
   const time_t now = time(nullptr);
   char clock[8] = "--:--";
   char date[32] = "";
@@ -406,10 +406,11 @@ void drawNightClock() {
     strftime(date, sizeof date, "%a %d %b", &stamp);
   }
 
-  const uint16_t ink = rgb565(220, 210, 190);  // warm, low-blue, readable at night
-  const uint16_t dim = rgb565(140, 132, 118);
-  // The 112 px bold clock face spans nearly the full 320 px width. Keep the
-  // date small at the bottom so the time is the whole screen.
+  // Warm amber (~2700 K): minimal blue, still readable at 15% backlight.
+  const uint16_t ink = rgb565(224, 169, 109);
+  const uint16_t dim = rgb565(156, 123, 88);
+  // The 174 px condensed face spans nearly the full width and height. Keep
+  // the date small at the bottom so the time is the whole screen.
   const int clockW = textW(font::clock, clock);
   drawTextAt(font::clock, (board::kWidth - clockW) / 2,
              centredBaseline(font::clock, 0, board::kHeight), clock, ink);

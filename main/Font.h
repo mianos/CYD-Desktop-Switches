@@ -8,8 +8,8 @@ namespace font {
 struct Glyph {
   uint32_t offset;  // into Face::bits
   uint8_t w, h;     // ink size; 0 for blank, e.g. space
-  int8_t left;      // ink left edge from the pen
-  int8_t top;       // ink top edge from the baseline, negative above it
+  int16_t left;     // ink left edge from the pen
+  int16_t top;      // ink top edge from the baseline, negative above it
   uint8_t advance;  // pen advance
 };
 
