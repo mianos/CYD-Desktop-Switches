@@ -44,6 +44,9 @@ constexpr TickType_t kFrameMs = pdMS_TO_TICKS(20);
 // loop only samples every 20 ms. 30 ms rejects a one-frame ghost and still
 // accepts a quick tap at the first sample after it settles.
 constexpr TickType_t kTapDebounce = pdMS_TO_TICKS(30);
+// The CST816D can present a phantom contact while it initialises; do not arm
+// touch until a clean no-touch period has elapsed after boot.
+constexpr TickType_t kTouchBootGuard = pdMS_TO_TICKS(1000);
 
 // Maps [inMin, inMax] onto [0, outMax], clamped; inMax below inMin reverses it.
 int mapAxis(int v, int inMin, int inMax, int outMax) {
@@ -1005,12 +1008,18 @@ void run() {
   long lastMinute = -1;  // footer clock, -1 = not synced yet
   bool wokenByTouch = false;
   bool wasNightActive = false;
+  bool touchArmed = false;
+  const TickType_t touchArmAt = xTaskGetTickCount() + kTouchBootGuard;
   TickType_t lastActivity = xTaskGetTickCount();
   const TickType_t pollTicks = pdMS_TO_TICKS(static_cast<uint32_t>(s_cfg.pollSeconds) * 1000);
 
   while (true) {
     const auto touch = display::readTouch();
-    const bool pressed = touch.has_value();
+    const bool rawPressed = touch.has_value();
+    if (!touchArmed && !rawPressed && xTaskGetTickCount() >= touchArmAt) {
+      touchArmed = true;
+    }
+    const bool pressed = touchArmed && rawPressed;
     const uint16_t rawX = touch ? touch->x : 0;
     const uint16_t rawY = touch ? touch->y : 0;
     const uint16_t strength = touch ? touch->pressure : 0;
