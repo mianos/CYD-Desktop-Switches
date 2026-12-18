@@ -460,6 +460,14 @@ void serialProvisionTask(void*) {
   }
   g_creds = cfg;
   g_haveCreds.store(true);  // the loop resumes, now on the new pair
+  // WiFiManager keys its "already provisioned" check on these NVS keys. The
+  // driver-only config from esp_wifi_set_config survives a reboot but leaves
+  // WiFiManager thinking it is unprovisioned, so it keeps starting ESP-Touch
+  // and fighting the stored STA config. Persist the pair here too.
+  if (g_nvs) {
+    g_nvs->store("wifi_ssid", std::string(reinterpret_cast<char*>(cfg.sta.ssid)));
+    g_nvs->store("wifi_pass", std::string(reinterpret_cast<char*>(cfg.sta.password)));
+  }
   esp_wifi_start();
   if (err == ESP_OK) {
     ESP_LOGI(TAG, "serial provisioning: joining '%s'", line[0]);
