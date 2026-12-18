@@ -406,19 +406,17 @@ void drawNightClock() {
     strftime(date, sizeof date, "%a %d %b", &stamp);
   }
 
-  const uint16_t ink = rgb565(210, 200, 180);  // warm, low-blue, readable at night
+  const uint16_t ink = rgb565(220, 210, 190);  // warm, low-blue, readable at night
   const uint16_t dim = rgb565(140, 132, 118);
-  const uint16_t room = rgb565(110, 105, 94);
-  if (!s_cfg.title.empty()) {
-    drawTextAt(font::small, 14, 30, s_cfg.title.c_str(), room);
-  }
+  // The 112 px bold clock face spans nearly the full 320 px width. Keep the
+  // date small at the bottom so the time is the whole screen.
   const int clockW = textW(font::clock, clock);
   drawTextAt(font::clock, (board::kWidth - clockW) / 2,
-             centredBaseline(font::clock, 24, board::kHeight - 96), clock, ink);
+             centredBaseline(font::clock, 0, board::kHeight), clock, ink);
   if (date[0]) {
     const int dateW = textW(font::small, date);
     drawTextAt(font::small, (board::kWidth - dateW) / 2,
-               centredBaseline(font::small, 150, 44), date, dim);
+               centredBaseline(font::small, board::kHeight - 40, 28), date, dim);
   }
 }
 
