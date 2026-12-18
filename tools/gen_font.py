@@ -26,6 +26,7 @@ PAD = 8  # room for negative left bearings (j, italic-ish glyphs)
 # name, pixel size, optical size, weight. Three sizes let the UI pick the
 # largest one that fits a row: 22 px cap height 16, 18 px cap 13, 15 px cap 11.
 FACES = (
+    ('clock', 64, 64, 350),
     ('big', 22, 22, 600),
     ('mid', 18, 18, 600),
     ('small', 15, 14, 600),

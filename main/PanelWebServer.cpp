@@ -86,6 +86,10 @@ void PanelWebServer::populate_healthz_fields(WebContext*, JsonWrapper& json) {
     json.AddItem("config_topic", "cmnd/" + m_sensor + "/config");
     json.AddItem("buttons", m_buttons);
     json.AddItem("min_brightness", ui::minimumBrightness());
+    json.AddItem("night_mode", ui::nightModeActive());
+    json.AddItem("night_clock", ui::nightClockActive());
+    json.AddItem("night_forced", ui::nightForced());
+    json.AddItem("night_brightness", ui::nightClockBrightness());
     const auto fs = display::stats();
     json.AddItem("last_render_ms", ui::lastRenderMs());
     json.AddItem("render_count", ui::renderCount());

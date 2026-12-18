@@ -184,7 +184,10 @@ void applyBrightness() {
     if (!g_settings) return;
     int want;
     std::string source;
-    if (s_forcedLevel >= 0) {
+    if (ui::nightClockActive()) {
+        want = ui::nightClockBrightness();
+        source = "night";
+    } else if (s_forcedLevel >= 0) {
         want = s_forcedLevel;
         source = "forced";
     } else if (ui::keepBright()) {
@@ -229,6 +232,23 @@ esp_err_t handleBrightness(MqttClient*, const std::string&, const JsonWrapper& d
     doc.GetField("level", level);
     s_forcedLevel = std::clamp(level, -1, 100);
     applyBrightness();
+    return ESP_OK;
+}
+
+// cmnd/<name>/night {"force":true|false}: daytime test override for the night
+// clock. force=true shows the clock immediately; any touch wakes the menu for
+// wake_timeout_s; force=false returns to the normal schedule/menu.
+esp_err_t handleNight(MqttClient* mqtt, const std::string&, const JsonWrapper& doc, void*) {
+    bool force = false;
+    doc.GetField("force", force);
+    ui::setNightForced(force);
+    if (mqtt && g_settings) {
+        JsonWrapper ack;
+        ack.AddItem("force", force);
+        ack.AddItem("night_mode", ui::nightModeActive());
+        ack.AddItem("night_clock", ui::nightClockActive());
+        mqtt->publish("stat/" + g_settings->sensorName + "/NIGHT", ack.ToString());
+    }
     return ESP_OK;
 }
 
@@ -556,6 +576,7 @@ extern "C" void app_main(void) {
   mqtt.registerHandler(base + "ota", std::regex(base + "ota"), handleOta, nullptr);
   mqtt.registerHandler(base + "brightness", std::regex(base + "brightness"),
                        handleBrightness, nullptr);
+  mqtt.registerHandler(base + "night", std::regex(base + "night"), handleNight, nullptr);
   // The shared APDS9960 (ldr3) publishes its lux here every 30 s.
   mqtt.registerHandler("tele/ldr/lux", std::regex("tele/ldr/lux"), handleLdr, nullptr);
   mqtt.start();

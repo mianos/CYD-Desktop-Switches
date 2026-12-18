@@ -153,6 +153,8 @@ std::vector<const font::Face*> s_rowFace;
 
 // Set by the MQTT task when a button's state changed.
 std::atomic<bool> s_stateDirty{false};
+std::atomic<bool> s_nightClock{false};
+std::atomic<bool> s_nightForced{false};
 uint32_t s_lastRenderMs = 0;
 uint32_t s_renderCount = 0;
 uint32_t s_tapsAccepted = 0, s_tapsRejected = 0;
@@ -389,6 +391,34 @@ void handleTap(int x, int y, int pressMs) {
     // later. The real state message still corrects this if the command fails.
     s_stateDirty = true;
     return;
+  }
+}
+
+void drawNightClock() {
+  fill(rgb565(5, 6, 8));  // near-black, not pure OLED black
+  const time_t now = time(nullptr);
+  char clock[8] = "--:--";
+  char date[32] = "";
+  struct tm stamp {};
+  if (now > kClockValidAfter) {
+    localtime_r(&now, &stamp);
+    strftime(clock, sizeof clock, "%H:%M", &stamp);
+    strftime(date, sizeof date, "%a %d %b", &stamp);
+  }
+
+  const uint16_t ink = rgb565(176, 166, 148);  // warm, low-blue
+  const uint16_t dim = rgb565(98, 93, 84);
+  const uint16_t room = rgb565(76, 72, 65);
+  if (!s_cfg.title.empty()) {
+    drawTextAt(font::small, 14, 30, s_cfg.title.c_str(), room);
+  }
+  const int clockW = textW(font::clock, clock);
+  drawTextAt(font::clock, (board::kWidth - clockW) / 2,
+             centredBaseline(font::clock, 24, board::kHeight - 96), clock, ink);
+  if (date[0]) {
+    const int dateW = textW(font::small, date);
+    drawTextAt(font::small, (board::kWidth - dateW) / 2,
+               centredBaseline(font::small, 150, 44), date, dim);
   }
 }
 
@@ -775,6 +805,15 @@ void render() {
   }
 }
 
+void renderNightClock() {
+  for (int band = 0; band < board::kHeight; band += kBandH) {
+    s_bandY0 = band;
+    s_bandY1 = (band + kBandH < board::kHeight) ? band + kBandH : board::kHeight;
+    drawNightClock();
+    display::flush(s_bandY0, s_bandY1, s_fb);
+  }
+}
+
 // Smallest row an automatic share may hand out before everything is scaled.
 constexpr int kMinRowH = 16;
 
@@ -916,6 +955,37 @@ bool keepBright() {
   return false;
 }
 
+bool inNightWindow() {
+  const auto& nc = s_cfg.nightClock;
+  if (!nc.enabled || nc.startMin < 0 || nc.endMin < 0) return false;
+  const time_t now = time(nullptr);
+  if (now <= kClockValidAfter) return false;
+  struct tm stamp {};
+  localtime_r(&now, &stamp);
+  const int minute = stamp.tm_hour * 60 + stamp.tm_min;
+  if (nc.startMin <= nc.endMin)
+    return minute >= nc.startMin && minute < nc.endMin;
+  return minute >= nc.startMin || minute < nc.endMin;  // crosses midnight
+}
+
+bool nightModeActive() {
+  if (s_nightForced.load()) return true;
+  if (!s_cfg.nightClock.enabled) return false;
+  if (keepBright()) return false;
+  return inNightWindow();
+}
+
+bool nightClockActive() { return s_nightClock.load(); }
+bool nightForced() { return s_nightForced.load(); }
+int nightClockBrightness() { return std::clamp(s_cfg.nightClock.brightness, 1, 20); }
+
+void setNightForced(bool force) {
+  s_nightForced.store(force);
+  s_nightClock.store(force);
+  s_stateDirty.store(true);
+  if (s_stateChanged) s_stateChanged();
+}
+
 void run() {
   s_fb = static_cast<uint16_t*>(heap_caps_malloc(kBandPixels * sizeof(uint16_t), MALLOC_CAP_DMA));
   if (!s_fb) {
@@ -934,6 +1004,9 @@ void run() {
   bool wasBoot = false;
   bool wasWifi = false, wasMqtt = false;
   long lastMinute = -1;  // footer clock, -1 = not synced yet
+  bool wokenByTouch = false;
+  bool wasNightActive = false;
+  TickType_t lastActivity = xTaskGetTickCount();
   const TickType_t pollTicks = pdMS_TO_TICKS(static_cast<uint32_t>(s_cfg.pollSeconds) * 1000);
 
   while (true) {
@@ -944,10 +1017,18 @@ void run() {
     const uint16_t strength = touch ? touch->pressure : 0;
 
     const auto [x, y] = touchToScreen(rawX, rawY);
+    const bool nightActive = nightModeActive();
+    if (pressed) lastActivity = xTaskGetTickCount();
 
     // BOOT still calibrates from anywhere, and leaves calibration.
     const bool bootDown = gpio_get_level(board::kBootButton) == 0;
     if (bootDown && !wasBoot) {
+      if (s_nightClock.load()) {
+        s_nightClock.store(false);
+        wokenByTouch = true;
+        dirty = true;
+        if (s_stateChanged) s_stateChanged();
+      }
       if (s_page == Page::calibration) {
         s_page = Page::panel;
         s_calState = CalState::off;
@@ -968,6 +1049,18 @@ void run() {
       pressY = y;
       pressSamples = 0;
       pressMaxMove = 0;
+      if (s_nightClock.load()) {
+        // Any press wakes the menu. Consume this first press so it does not
+        // also actuate the button that happened to be under the finger.
+        s_nightClock.store(false);
+        s_page = Page::panel;
+        s_dragging = false;
+        s_draggingMin = false;
+        wokenByTouch = true;
+        tapDone = true;
+        dirty = true;
+        if (s_stateChanged) s_stateChanged();
+      }
       // Do not repaint on press-down: a full scene is ~140 ms, and starting
       // it before the debounce made the loop miss short taps entirely
       // (the release arrived while it was drawing, so the tap was rejected).
@@ -1055,6 +1148,38 @@ void run() {
     }
     wasPressed = pressed;
 
+    // Night clock: idle at night -> clock; a touch wakes the menu for the
+    // configured window; when night mode is off the clock leaves immediately.
+    if (nightActive) {
+      if (!wasNightActive) wokenByTouch = false;
+      if (pressed && !s_nightClock.load()) wokenByTouch = true;
+      if (s_nightClock.load()) {
+        if (s_page == Page::calibration) {
+          s_nightClock.store(false);
+          wokenByTouch = true;
+          dirty = true;
+          if (s_stateChanged) s_stateChanged();
+        }
+      } else if (s_page != Page::calibration && !pressed) {
+        const int limitSec = wokenByTouch ? s_cfg.nightClock.wakeTimeoutSec
+                                          : s_cfg.nightClock.idleGraceSec;
+        if ((xTaskGetTickCount() - lastActivity) >= pdMS_TO_TICKS(static_cast<uint32_t>(limitSec) * 1000)) {
+          s_nightClock.store(true);
+          s_page = Page::panel;
+          s_dragging = false;
+          s_draggingMin = false;
+          dirty = true;
+          if (s_stateChanged) s_stateChanged();
+        }
+      }
+    } else if (s_nightClock.load()) {
+      s_nightClock.store(false);
+      s_page = Page::panel;
+      dirty = true;
+      if (s_stateChanged) s_stateChanged();
+    }
+    wasNightActive = nightActive;
+
     // Clear a momentary button's highlight once it has been shown long enough.
     if (s_flashIdx >= 0 && static_cast<int32_t>(xTaskGetTickCount() - s_flashUntil) >= 0) {
       s_flashIdx = -1;
@@ -1099,7 +1224,9 @@ void run() {
     // No periodic redraw: only when something changed.
     if (dirty) {
       const int64_t renderStartUs = esp_timer_get_time();
-      if (s_page == Page::settings) {
+      if (s_nightClock.load()) {
+        renderNightClock();
+      } else if (s_page == Page::settings) {
         renderSettings();
       } else if (s_page == Page::calibration) {
         renderCal();

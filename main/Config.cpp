@@ -34,6 +34,15 @@ void collectOnValues(const cJSON* item, std::vector<std::string>& out) {
     std::erase_if(out, [](const std::string& s) { return s.empty(); });
 }
 
+bool parseClockTime(const std::string& s, int& minutes) {
+    int h = 0, m = 0;
+    char extra = 0;
+    if (sscanf(s.c_str(), "%d:%d%c", &h, &m, &extra) != 2) return false;
+    if (h < 0 || h > 23 || m < 0 || m > 59) return false;
+    minutes = h * 60 + m;
+    return true;
+}
+
 bool parseButton(const cJSON* item, int row, UiConfig& out, std::string& err) {
     Button b;
     b.row = row;
@@ -174,6 +183,50 @@ bool parse(const std::string& json, UiConfig& out, std::string& err) {
         } else if (keep) {
             err = "'keep_bright' must be an array of button labels";
             ok = false;
+        }
+        const cJSON* nc = cJSON_GetObjectItem(root.get(), "night_clock");
+        if (nc) {
+            if (!cJSON_IsObject(nc)) {
+                err = "'night_clock' must be an object";
+                ok = false;
+            } else {
+                out.nightClock.enabled = cJSON_IsTrue(cJSON_GetObjectItem(nc, "enabled"));
+                const std::string start = fieldText(nc, "start");
+                const std::string end = fieldText(nc, "end");
+                if (start.empty() != end.empty()) {
+                    err = "'night_clock' needs both start and end";
+                    ok = false;
+                } else if (!start.empty()) {
+                    if (!parseClockTime(start, out.nightClock.startMin) ||
+                        !parseClockTime(end, out.nightClock.endMin)) {
+                        err = "'night_clock' times must be HH:MM";
+                        ok = false;
+                    } else if (out.nightClock.startMin == out.nightClock.endMin) {
+                        err = "'night_clock' start and end must differ";
+                        ok = false;
+                    }
+                }
+                if (out.nightClock.enabled &&
+                    (out.nightClock.startMin < 0 || out.nightClock.endMin < 0)) {
+                    err = "'night_clock.enabled' needs start and end";
+                    ok = false;
+                }
+                const cJSON* b = cJSON_GetObjectItem(nc, "brightness");
+                if (cJSON_IsNumber(b)) {
+                    out.nightClock.brightness =
+                        std::clamp(static_cast<int>(b->valuedouble), 1, 20);
+                }
+                const cJSON* wt = cJSON_GetObjectItem(nc, "wake_timeout_s");
+                if (cJSON_IsNumber(wt)) {
+                    out.nightClock.wakeTimeoutSec =
+                        std::clamp(static_cast<int>(wt->valuedouble), 3, 120);
+                }
+                const cJSON* ig = cJSON_GetObjectItem(nc, "idle_grace_s");
+                if (cJSON_IsNumber(ig)) {
+                    out.nightClock.idleGraceSec =
+                        std::clamp(static_cast<int>(ig->valuedouble), 0, 3600);
+                }
+            }
         }
         if (out.buttons.empty()) {
             err = "config has no buttons";

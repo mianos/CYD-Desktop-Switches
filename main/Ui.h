@@ -28,6 +28,15 @@ int minimumBrightness();
 // True while any button named in keep_bright is ON.
 bool keepBright();
 
+// Night clock: full-screen dim clock when idle at night. Any touch wakes the
+// menu for the configured wake timeout. force is the daytime test override
+// (MQTT cmnd/<name>/night {"force":true}).
+bool nightModeActive();
+bool nightClockActive();
+bool nightForced();
+int nightClockBrightness();
+void setNightForced(bool force);
+
 // Renders, then runs the touch/MQTT loop. Never returns.
 void run();
 

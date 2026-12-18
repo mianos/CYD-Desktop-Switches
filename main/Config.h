@@ -54,11 +54,21 @@ struct Button {
     bool hasState() const { return !stateTopic.empty(); }
 };
 
+struct NightClock {
+    bool enabled = false;
+    int startMin = -1;
+    int endMin = -1;
+    int brightness = 5;        // % backlight while the clock is showing
+    int wakeTimeoutSec = 10;   // menu stays this long after the last touch
+    int idleGraceSec = 60;     // idle before the first clock at night
+};
+
 struct UiConfig {
     std::string title;
     int pollSeconds = 60;
     std::vector<int> rowHeights;  // px, 0 = auto
     std::vector<Button> buttons;
+    NightClock nightClock;
     // Button labels whose ON state stops the shared-LDR dimming and holds the
     // backlight at the panel's boot brightness (see applyBrightness()).
     std::vector<std::string> keepBright;

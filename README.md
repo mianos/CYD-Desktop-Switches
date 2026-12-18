@@ -166,6 +166,42 @@ The live bedroom and bed 2 configs use
 `["Rob Lamp", "TJ LAMP", "LIGHT"]`; the office uses `["LIGHT"]` only. The desk
 lamp (the office's `DESK` button) does not hold the backlight on.
 
+## Night clock
+
+A panel can show a full-screen dim clock when it is idle at night. It is data, so
+it is off unless a panel's config includes a `night_clock` object:
+
+```json
+"night_clock": {
+  "enabled": true,
+  "start": "22:00",
+  "end": "07:00",
+  "brightness": 5,
+  "wake_timeout_s": 10,
+  "idle_grace_s": 60
+}
+```
+
+`brightness` is the clock backlight percentage (1-20); it is independent of the
+LDR while the clock is showing. `idle_grace_s` is how long the menu must be idle
+before the clock appears after the schedule starts. Any touch wakes the menu for
+`wake_timeout_s` (3-120 s, default 10) and the first touch is consumed so it does
+not press the button under the finger. The clock does not appear while a
+`keep_bright` button is on or during touch calibration.
+
+For a daytime test, force it without waiting for the schedule:
+
+```bash
+mosquitto_pub -h mqtt2.mianos.com -t cmnd/office/night -m '{"force":true}'
+curl -s http://office.mianos.com/healthz | jq '{night_mode,night_clock,night_forced,night_brightness}'
+# tap the glass: the menu appears, then returns to the clock after 10 s
+mosquitto_pub -h mqtt2.mianos.com -t cmnd/office/night -m '{"force":false}'
+```
+
+`force` is runtime-only (not stored in NVS) and overrides the schedule; it is
+acknowledged on `stat/<name>/NIGHT`. The `/healthz` fields `night_mode`,
+`night_clock` and `night_forced` make the test observable.
+
 ## Settings
 
 NVS, via `cmnd/<name>/settings`:
