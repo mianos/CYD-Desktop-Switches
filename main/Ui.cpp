@@ -40,10 +40,9 @@ constexpr int kRawYMin = board::kTouchRawYMin, kRawYMax = board::kTouchRawYMax;
 
 constexpr TickType_t kFrameMs = pdMS_TO_TICKS(20);
 // A CST816D ghost touch is a frame or two (20-40 ms at the 20 ms loop); a
-// real tap is ~60-150 ms. 60 ms here rejected normal 60 ms taps because the
-// loop only samples every 20 ms. 30 ms rejects a one-frame ghost and still
-// accepts a quick tap at the first sample after it settles.
-constexpr TickType_t kTapDebounce = pdMS_TO_TICKS(30);
+// real tap is ~60-150 ms. 50 ms rejects a two-frame ghost and is still
+// reached by a normal 60 ms tap; a single 20 ms frame cannot satisfy it.
+constexpr TickType_t kTapDebounce = pdMS_TO_TICKS(50);
 // The CST816D can present a phantom contact while it initialises; do not arm
 // touch until a clean no-touch period has elapsed after boot.
 constexpr TickType_t kTouchBootGuard = pdMS_TO_TICKS(1000);
@@ -1081,7 +1080,8 @@ void run() {
     // that was enough to toggle the desk lamp and the blinds with no finger on
     // the screen. A tap is only accepted once the touch has stayed down for
     // kTapDebounce (a real tap is far longer than that).
-    if (pressed && !tapDone && (xTaskGetTickCount() - pressStart) >= kTapDebounce) {
+    if (pressed && !tapDone && (xTaskGetTickCount() - pressStart) >= kTapDebounce &&
+        (s_page != Page::panel || pressSamples >= 3)) {
       tapDone = true;
       s_tapsAccepted++;
       s_lastPressMove = pressMaxMove;
